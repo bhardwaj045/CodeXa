@@ -79,6 +79,7 @@ public class ContestDto {
         private Integer totalProblems;
         private Long totalParticipants;
         private Boolean isRegistered;
+        private Boolean isFinishedByUser;
         private String createdByName;
     }
 
@@ -97,6 +98,8 @@ public class ContestDto {
         private ContestStatus status;
         private Long totalParticipants;
         private Boolean isRegistered;
+        private Boolean isFinishedByUser;
+        private LocalDateTime userFinishedAt;
         private List<ContestProblemResponse> problems;
     }
 
@@ -112,6 +115,8 @@ public class ContestDto {
         private Integer score;
         private Integer problemsSolved;
         private Long penaltyMinutes;
+        private Boolean finished;
+        private LocalDateTime finishedAt;
         private Map<Long, ProblemScoreStatus> problemResults;
     }
 

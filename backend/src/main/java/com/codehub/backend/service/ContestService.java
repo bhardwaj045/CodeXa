@@ -33,19 +33,17 @@ public class ContestService {
         int duration = (req.getDurationMinutes() != null && req.getDurationMinutes() > 0)
                 ? req.getDurationMinutes() : 120; // Default 2 hours
 
-        LocalDateTime startTime = req.getStartTime() != null ? req.getStartTime() : LocalDateTime.now();
-        LocalDateTime endTime = startTime.plusMinutes(duration);
         LocalDateTime now = LocalDateTime.now();
+        LocalDateTime startTime = req.getStartTime() != null ? req.getStartTime() : now;
+        if (startTime.isBefore(now.minusMinutes(1))) {
+            throw new IllegalArgumentException("Contest start date & time cannot be in the past.");
+        }
+        LocalDateTime endTime = startTime.plusMinutes(duration);
 
         // Automatically configure initial status so contest starts on its own at scheduled startTime
-        ContestStatus initialStatus;
-        if (now.isBefore(startTime)) {
-            initialStatus = ContestStatus.PUBLISHED; // Scheduled & ready, auto-starts when startTime arrives
-        } else if (now.isAfter(endTime)) {
-            initialStatus = ContestStatus.COMPLETED;
-        } else {
-            initialStatus = ContestStatus.LIVE; // Auto-started live immediately if startTime is current
-        }
+        ContestStatus initialStatus = now.isBefore(startTime)
+                ? ContestStatus.PUBLISHED // Scheduled & ready, auto-starts when startTime arrives
+                : ContestStatus.LIVE; // Auto-started live immediately if startTime is current
 
         Contest contest = Contest.builder()
                 .title(req.getTitle())
@@ -155,10 +153,19 @@ public class ContestService {
 
         updateDynamicStatus(contest);
 
+        boolean isRegistered = user != null && (user.getUserRole() == UserRole.ADMIN || contestParticipantRepository.existsByContestIdAndUserId(contestId, user.getId()));
+        long totalParticipants = contestParticipantRepository.countByContestId(contestId);
+
+        ContestParticipant currentParticipant = (user != null && user.getUserRole() != UserRole.ADMIN)
+                ? contestParticipantRepository.findByContestIdAndUserId(contestId, user.getId()).orElse(null)
+                : null;
+        boolean isFinishedByUser = currentParticipant != null && Boolean.TRUE.equals(currentParticipant.getFinished());
+        LocalDateTime userFinishedAt = currentParticipant != null ? currentParticipant.getFinishedAt() : null;
+
         List<ContestProblem> cpList = contestProblemRepository.findByContestIdOrderByProblemOrderAsc(contestId);
 
         Set<Long> solvedProblemIds = new HashSet<>();
-        if (user != null) {
+        if (user != null && isRegistered) {
             List<Submission> userSubs = submissionRepository.findByContestIdAndUserIdOrderBySubmittedAtDesc(contestId, user.getId());
             for (Submission s : userSubs) {
                 if (s.getSubmissionStatus() == SubmissionStatus.ACCEPTED) {
@@ -168,27 +175,27 @@ public class ContestService {
         }
 
         List<ContestDto.ContestProblemResponse> problemResponses = new ArrayList<>();
-        for (int i = 0; i < cpList.size(); i++) {
-            ContestProblem cp = cpList.get(i);
-            Problem p = cp.getProblem();
-            String label = i < ORDER_LABELS.length ? ORDER_LABELS[i] : String.valueOf(i + 1);
+        // If user is not registered in the contest (and not ADMIN), they CANNOT see the contest problems or problem details!
+        if (isRegistered) {
+            for (int i = 0; i < cpList.size(); i++) {
+                ContestProblem cp = cpList.get(i);
+                Problem p = cp.getProblem();
+                String label = i < ORDER_LABELS.length ? ORDER_LABELS[i] : String.valueOf(i + 1);
 
-            problemResponses.add(ContestDto.ContestProblemResponse.builder()
-                    .id(cp.getId())
-                    .problemId(p.getId())
-                    .title(p.getTitle())
-                    .difficulty(p.getDifficulty())
-                    .topic(p.getTopic())
-                    .problemOrder(cp.getProblemOrder())
-                    .orderLabel(label)
-                    .points(cp.getPoints())
-                    .isSolved(solvedProblemIds.contains(p.getId()))
-                    .attemptedCount(submissionRepository.countDistinctUsersByProblemId(p.getId()))
-                    .build());
+                problemResponses.add(ContestDto.ContestProblemResponse.builder()
+                        .id(cp.getId())
+                        .problemId(p.getId())
+                        .title(p.getTitle())
+                        .difficulty(p.getDifficulty())
+                        .topic(p.getTopic())
+                        .problemOrder(cp.getProblemOrder())
+                        .orderLabel(label)
+                        .points(cp.getPoints())
+                        .isSolved(solvedProblemIds.contains(p.getId()))
+                        .attemptedCount(submissionRepository.countDistinctUsersByProblemId(p.getId()))
+                        .build());
+            }
         }
-
-        boolean isRegistered = user != null && contestParticipantRepository.existsByContestIdAndUserId(contestId, user.getId());
-        long totalParticipants = contestParticipantRepository.countByContestId(contestId);
 
         return ContestDto.DetailResponse.builder()
                 .id(contest.getId())
@@ -200,6 +207,8 @@ public class ContestService {
                 .status(contest.getStatus())
                 .totalParticipants(totalParticipants)
                 .isRegistered(isRegistered)
+                .isFinishedByUser(isFinishedByUser)
+                .userFinishedAt(userFinishedAt)
                 .problems(problemResponses)
                 .build();
     }
@@ -209,22 +218,29 @@ public class ContestService {
         Contest contest = contestRepository.findById(contestId)
                 .orElseThrow(() -> new RuntimeException("Contest not found with ID: " + contestId));
 
+        updateDynamicStatus(contest);
+
         if (user != null && user.getUserRole() == UserRole.ADMIN) {
             // Admins are contest organizers and do not register as contestants
             return mapToSummary(contest, user);
         }
 
-        // Contestants can only register BEFORE the contest start time
-        LocalDateTime now = LocalDateTime.now();
-        boolean hasStarted = now.isAfter(contest.getStartTime()) || contest.getStatus() == ContestStatus.LIVE || contest.getStatus() == ContestStatus.COMPLETED;
-        if (hasStarted) {
-            if (contestParticipantRepository.existsByContestIdAndUserId(contestId, user.getId())) {
-                return mapToSummary(contest, user);
-            }
-            throw new RuntimeException("Registration is closed. Users can only register for a contest before it starts.");
+        boolean alreadyRegistered = user != null && contestParticipantRepository.existsByContestIdAndUserId(contestId, user.getId());
+        if (alreadyRegistered) {
+            return mapToSummary(contest, user);
         }
 
-        if (!contestParticipantRepository.existsByContestIdAndUserId(contestId, user.getId())) {
+        if (contest.getStatus() == ContestStatus.COMPLETED) {
+            throw new RuntimeException("This contest has concluded. Problem submissions are available for practice mode.");
+        }
+
+        boolean hasStarted = contest.getStatus() == ContestStatus.LIVE
+                || (contest.getStartTime() != null && !LocalDateTime.now().isBefore(contest.getStartTime()));
+        if (hasStarted) {
+            throw new IllegalArgumentException("Registration is closed. You cannot register after the contest has started.");
+        }
+
+        if (user != null) {
             ContestParticipant cp = ContestParticipant.builder()
                     .contest(contest)
                     .user(user)
@@ -241,6 +257,33 @@ public class ContestService {
     public boolean isUserRegisteredForContest(Long contestId, Long userId) {
         if (contestId == null || userId == null) return false;
         return contestParticipantRepository.existsByContestIdAndUserId(contestId, userId);
+    }
+
+    public boolean isUserFinishedContest(Long contestId, Long userId) {
+        if (contestId == null || userId == null) return false;
+        return contestParticipantRepository.findByContestIdAndUserId(contestId, userId)
+                .map(p -> Boolean.TRUE.equals(p.getFinished()))
+                .orElse(false);
+    }
+
+    @Transactional
+    public ContestDto.DetailResponse finishContestForUser(Long contestId, User user) {
+        if (user == null) {
+            throw new RuntimeException("Please sign in to submit the contest.");
+        }
+        if (user.getUserRole() == UserRole.ADMIN) {
+            return getContestDetail(contestId, user);
+        }
+        ContestParticipant participant = contestParticipantRepository.findByContestIdAndUserId(contestId, user.getId())
+                .orElseThrow(() -> new RuntimeException("You are not registered for this contest."));
+
+        if (!Boolean.TRUE.equals(participant.getFinished())) {
+            participant.setFinished(true);
+            participant.setFinishedAt(LocalDateTime.now());
+            contestParticipantRepository.save(participant);
+            recalculateLeaderboardRanks(contestId);
+        }
+        return getContestDetail(contestId, user);
     }
 
     @Transactional
@@ -267,6 +310,10 @@ public class ContestService {
                         .penaltySeconds(0L)
                         .build()));
 
+        if (Boolean.TRUE.equals(participant.getFinished())) {
+            return;
+        }
+
         ContestProblem cp = contestProblemRepository.findByContestIdAndProblemId(contestId, problem.getId()).orElse(null);
         if (cp == null) return;
 
@@ -282,10 +329,11 @@ public class ContestService {
             participant.setProblemsSolved(participant.getProblemsSolved() + 1);
 
             // Calculate penalty time (minutes since contest start + 20 min per failed attempt)
-            long minutesSinceStart = Math.max(0, Duration.between(contest.getStartTime(), submission.getSubmittedAt()).toMinutes());
+            LocalDateTime subTime = submission.getSubmittedAt() != null ? submission.getSubmittedAt() : LocalDateTime.now();
+            long minutesSinceStart = Math.max(0, Duration.between(contest.getStartTime(), subTime).toMinutes());
             long failedAttempts = submissionRepository.findByContestIdAndUserIdOrderBySubmittedAtDesc(contestId, user.getId())
                     .stream()
-                    .filter(s -> s.getProblem().getId().equals(problem.getId()) && s.getSubmissionStatus() != SubmissionStatus.ACCEPTED && s.getSubmittedAt().isBefore(submission.getSubmittedAt()))
+                    .filter(s -> s.getProblem().getId().equals(problem.getId()) && s.getSubmissionStatus() != SubmissionStatus.ACCEPTED && s.getSubmittedAt() != null && s.getSubmittedAt().isBefore(subTime))
                     .count();
 
             long penaltyAddition = minutesSinceStart + (failedAttempts * 20);
@@ -297,7 +345,16 @@ public class ContestService {
         }
     }
 
-    public List<ContestDto.LeaderboardEntryResponse> getContestLeaderboard(Long contestId) {
+    public List<ContestDto.LeaderboardEntryResponse> getContestLeaderboard(Long contestId, User user) {
+        // If user is not registered in this contest (and not ADMIN), they CANNOT see contestant details or leaderboard!
+        if (user == null) {
+            return Collections.emptyList();
+        }
+        boolean isAuthorized = user.getUserRole() == UserRole.ADMIN || contestParticipantRepository.existsByContestIdAndUserId(contestId, user.getId());
+        if (!isAuthorized) {
+            return Collections.emptyList();
+        }
+
         List<ContestParticipant> participants = contestParticipantRepository.findByContestIdOrderByScoreDescPenaltySecondsAsc(contestId);
         List<ContestProblem> cpList = contestProblemRepository.findByContestIdOrderByProblemOrderAsc(contestId);
         List<Submission> allContestSubs = submissionRepository.findByContestIdOrderBySubmittedAtDesc(contestId);
@@ -346,6 +403,8 @@ public class ContestService {
                     .score(p.getScore())
                     .problemsSolved(p.getProblemsSolved())
                     .penaltyMinutes(p.getPenaltySeconds() / 60)
+                    .finished(Boolean.TRUE.equals(p.getFinished()))
+                    .finishedAt(p.getFinishedAt())
                     .problemResults(problemMap)
                     .build());
         }
@@ -353,7 +412,16 @@ public class ContestService {
         return result;
     }
 
-    public List<SubmissionDto.Response> getContestSubmissions(Long contestId) {
+    public List<SubmissionDto.Response> getContestSubmissions(Long contestId, User user) {
+        // If user is not registered in this contest (and not ADMIN), they CANNOT see contestant submissions!
+        if (user == null) {
+            return Collections.emptyList();
+        }
+        boolean isAuthorized = user.getUserRole() == UserRole.ADMIN || contestParticipantRepository.existsByContestIdAndUserId(contestId, user.getId());
+        if (!isAuthorized) {
+            return Collections.emptyList();
+        }
+
         return submissionRepository.findByContestIdOrderBySubmittedAtDesc(contestId).stream()
                 .map(s -> SubmissionDto.Response.builder()
                         .id(s.getId())
@@ -422,7 +490,11 @@ public class ContestService {
     }
 
     private ContestDto.SummaryResponse mapToSummary(Contest c, User user) {
-        boolean isReg = user != null && contestParticipantRepository.existsByContestIdAndUserId(c.getId(), user.getId());
+        ContestParticipant participant = (user != null)
+                ? contestParticipantRepository.findByContestIdAndUserId(c.getId(), user.getId()).orElse(null)
+                : null;
+        boolean isReg = participant != null;
+        boolean isFin = participant != null && Boolean.TRUE.equals(participant.getFinished());
         long partCount = contestParticipantRepository.countByContestId(c.getId());
         int probCount = contestProblemRepository.findByContestIdOrderByProblemOrderAsc(c.getId()).size();
 
@@ -437,6 +509,7 @@ public class ContestService {
                 .totalProblems(probCount)
                 .totalParticipants(partCount)
                 .isRegistered(isReg)
+                .isFinishedByUser(isFin)
                 .createdByName(c.getCreatedBy() != null ? c.getCreatedBy().getName() : "Admin")
                 .build();
     }

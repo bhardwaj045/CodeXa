@@ -19,6 +19,15 @@ import {
   Edit3
 } from 'lucide-react';
 
+const CUSTOM_TYPE_PRESETS = [
+  'List<Integer>',
+  'List<List<Integer>>',
+  'Map<String, Integer>',
+  'double[]',
+  'Node*',
+  'Object'
+];
+
 export const FunctionSignatureConfig = ({
   config,
   initialFunctionName = '',
@@ -28,8 +37,11 @@ export const FunctionSignatureConfig = ({
   problemTitle = '',
   onChange
 }) => {
+  const isPresetType = (t) => DATA_TYPES.some(dt => dt.id === t);
+  const initialRet = config?.returnType ?? initialReturnType ?? 'int';
   const [functionName, setFunctionName] = useState(() => config?.functionName ?? initialFunctionName ?? '');
-  const [returnType, setReturnType] = useState(() => config?.returnType ?? initialReturnType ?? 'int');
+  const [returnType, setReturnType] = useState(() => (initialRet && !isPresetType(initialRet)) ? 'custom' : initialRet);
+  const [customReturnType, setCustomReturnType] = useState(() => config?.customReturnType ?? ((initialRet && !isPresetType(initialRet)) ? initialRet : ''));
   const [parameters, setParameters] = useState(() => config?.parameters ?? initialParameters ?? []);
   const [selectedLanguage, setSelectedLanguage] = useState('JAVA');
   const [templates, setTemplates] = useState({});
@@ -48,8 +60,17 @@ export const FunctionSignatureConfig = ({
       if (config.functionName !== undefined && config.functionName !== functionName) {
         setFunctionName(config.functionName || '');
       }
-      if (config.returnType !== undefined && config.returnType !== returnType) {
-        setReturnType(config.returnType || 'int');
+      if (config.returnType !== undefined) {
+        const nextRet = config.returnType || 'int';
+        const mappedRet = !isPresetType(nextRet) ? 'custom' : nextRet;
+        if (mappedRet !== returnType) {
+          setReturnType(mappedRet);
+        }
+        if (config.customReturnType !== undefined && config.customReturnType !== customReturnType) {
+          setCustomReturnType(config.customReturnType || '');
+        } else if (!isPresetType(nextRet) && nextRet !== customReturnType) {
+          setCustomReturnType(nextRet);
+        }
       }
       if (config.parameters !== undefined) {
         setParameters(config.parameters || []);
@@ -65,12 +86,12 @@ export const FunctionSignatureConfig = ({
     if (initialTemplates && Object.keys(initialTemplates).length > 0) {
       setTemplates(initialTemplates);
     } else if (functionName.trim()) {
-      recomputeTemplates(functionName, returnType, parameters);
+      recomputeTemplates(functionName, returnType, parameters, customReturnType);
     }
   }, []);
 
   // Whenever function configuration changes, recompute templates (for languages not locked in manual edit)
-  const recomputeTemplates = (fn, ret, params) => {
+  const recomputeTemplates = (fn, ret, params, customRet = customReturnType) => {
     if (!fn || !fn.trim()) {
       const emptyTemplates = {
         JAVA: '',
@@ -84,6 +105,7 @@ export const FunctionSignatureConfig = ({
         onChange({
           functionName: '',
           returnType: ret,
+          customReturnType: customRet,
           parameters: params,
           templates: emptyTemplates,
           primaryStarterCode: ''
@@ -95,6 +117,7 @@ export const FunctionSignatureConfig = ({
     const generated = generateAllTemplates({
       functionName: fn.trim(),
       returnType: ret,
+      customReturnType: customRet,
       parameters: params
     });
 
@@ -110,6 +133,7 @@ export const FunctionSignatureConfig = ({
         onChange({
           functionName: fn,
           returnType: ret,
+          customReturnType: customRet,
           parameters: params,
           templates: updated,
           primaryStarterCode: updated.JAVA || updated.PYTHON || Object.values(updated)[0]
@@ -121,33 +145,46 @@ export const FunctionSignatureConfig = ({
 
   const handleFunctionNameChange = (val) => {
     setFunctionName(val);
-    recomputeTemplates(val, returnType, parameters);
+    recomputeTemplates(val, returnType, parameters, customReturnType);
   };
 
   const handleReturnTypeChange = (val) => {
     setReturnType(val);
-    recomputeTemplates(functionName, val, parameters);
+    const nextCustom = val === 'custom' ? customReturnType : '';
+    if (val !== 'custom') {
+      setCustomReturnType('');
+    }
+    recomputeTemplates(functionName, val, parameters, nextCustom);
+  };
+
+  const handleCustomReturnTypeChange = (val) => {
+    setCustomReturnType(val);
+    recomputeTemplates(functionName, 'custom', parameters, val);
   };
 
   // Parameter manipulations
   const handleAddParameter = () => {
-    const newParam = { name: `param${parameters.length + 1}`, type: 'int' };
+    const newParam = { name: `param${parameters.length + 1}`, type: 'int', customType: '' };
     const updated = [...parameters, newParam];
     setParameters(updated);
-    recomputeTemplates(functionName, returnType, updated);
+    recomputeTemplates(functionName, returnType, updated, customReturnType);
   };
 
   const handleRemoveParameter = (idx) => {
     const updated = parameters.filter((_, i) => i !== idx);
     setParameters(updated);
-    recomputeTemplates(functionName, returnType, updated);
+    recomputeTemplates(functionName, returnType, updated, customReturnType);
   };
 
   const handleParamChange = (idx, field, value) => {
     const updated = [...parameters];
-    updated[idx] = { ...updated[idx], [field]: value };
+    const nextParam = { ...updated[idx], [field]: value };
+    if (field === 'type' && value !== 'custom') {
+      nextParam.customType = '';
+    }
+    updated[idx] = nextParam;
     setParameters(updated);
-    recomputeTemplates(functionName, returnType, updated);
+    recomputeTemplates(functionName, returnType, updated, customReturnType);
   };
 
   // Manual code editor updates
@@ -159,6 +196,7 @@ export const FunctionSignatureConfig = ({
         onChange({
           functionName,
           returnType,
+          customReturnType,
           parameters,
           templates: updated,
           primaryStarterCode: updated.JAVA || updated.PYTHON
@@ -170,13 +208,14 @@ export const FunctionSignatureConfig = ({
 
   const resetLanguageToAuto = (lang) => {
     setIsManualEdit(prev => ({ ...prev, [lang]: false }));
-    const generated = generateAllTemplates({ functionName, returnType, parameters });
+    const generated = generateAllTemplates({ functionName, returnType, customReturnType, parameters });
     setTemplates(prev => {
       const updated = { ...prev, [lang]: generated[lang] };
       if (onChange) {
         onChange({
           functionName,
           returnType,
+          customReturnType,
           parameters,
           templates: updated,
           primaryStarterCode: updated.JAVA || updated.PYTHON
@@ -256,6 +295,37 @@ export const FunctionSignatureConfig = ({
                 </option>
               ))}
             </select>
+            {returnType === 'custom' && (
+              <div className="mt-2.5 p-3 rounded-xl bg-emerald-50/60 border border-emerald-200 space-y-2">
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-[#0D684D]">
+                  Custom Return Type *
+                </label>
+                <input
+                  type="text"
+                  value={customReturnType}
+                  onChange={(e) => handleCustomReturnTypeChange(e.target.value)}
+                  placeholder="Enter custom return type (e.g. List<List<Integer>>, Node*, double[])"
+                  style={{ color: '#0f172a', backgroundColor: '#ffffff', opacity: 1 }}
+                  className="w-full px-3 py-2 rounded-lg border border-emerald-300 bg-white text-slate-900 font-mono text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+                <div className="flex flex-wrap gap-1.5">
+                  {CUSTOM_TYPE_PRESETS.map(preset => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => handleCustomReturnTypeChange(preset)}
+                      className={`px-2 py-0.5 rounded-md font-mono text-[10px] font-semibold border transition-colors cursor-pointer ${
+                        customReturnType === preset
+                          ? 'bg-[#0D684D] text-white border-[#0D684D]'
+                          : 'bg-white text-slate-700 border-slate-300 hover:border-emerald-400'
+                      }`}
+                    >
+                      {preset}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         </div>
 
@@ -281,55 +351,105 @@ export const FunctionSignatureConfig = ({
             </div>
           ) : (
             <div className="space-y-2.5">
-              {parameters.map((param, pIdx) => (
+              {parameters.map((param, pIdx) => {
+                const isCustomParam = param.type === 'custom' || (param.type && !isPresetType(param.type));
+                const paramCustomValue = param.type === 'custom' ? (param.customType || '') : (isCustomParam ? param.type : '');
+                return (
                 <div 
                   key={pIdx} 
-                  className="p-3 rounded-xl bg-white border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs"
+                  className="p-3 rounded-xl bg-white border border-slate-200 space-y-2.5 shadow-2xs"
                 >
-                  <div className="flex items-center gap-2">
-                    <span className="w-5 h-5 rounded-full bg-slate-100 border border-slate-300 text-slate-600 font-mono text-[10px] font-bold flex items-center justify-center shrink-0">
-                      {pIdx + 1}
-                    </span>
-                    <span className="text-xs font-bold text-slate-700">Param {pIdx + 1}:</span>
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="flex items-center gap-2">
+                      <span className="w-5 h-5 rounded-full bg-slate-100 border border-slate-300 text-slate-600 font-mono text-[10px] font-bold flex items-center justify-center shrink-0">
+                        {pIdx + 1}
+                      </span>
+                      <span className="text-xs font-bold text-slate-700">Param {pIdx + 1}:</span>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 flex-1">
+                      <div>
+                        <input
+                          type="text"
+                          value={param.name}
+                          onChange={(e) => handleParamChange(pIdx, 'name', e.target.value)}
+                          placeholder="Parameter Name (e.g. nums)"
+                          style={{ color: '#0f172a', backgroundColor: '#ffffff', opacity: 1 }}
+                          className="w-full px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-900 font-mono text-xs font-medium focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                        />
+                      </div>
+                      <div>
+                        <select
+                          value={isCustomParam ? 'custom' : param.type}
+                          onChange={(e) => handleParamChange(pIdx, 'type', e.target.value)}
+                          style={{ color: '#0f172a', backgroundColor: '#ffffff', opacity: 1 }}
+                          className="w-full px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-900 font-mono text-xs font-medium focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                        >
+                          {DATA_TYPES.filter(t => t.id !== 'void').map(t => (
+                            <option key={t.id} value={t.id} style={{ color: '#0f172a', backgroundColor: '#ffffff' }}>
+                              {t.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveParameter(pIdx)}
+                      className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors self-end sm:self-center"
+                      title="Remove parameter"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 flex-1">
-                    <div>
-                      <input
-                        type="text"
-                        value={param.name}
-                        onChange={(e) => handleParamChange(pIdx, 'name', e.target.value)}
-                        placeholder="Parameter Name (e.g. nums)"
-                        style={{ color: '#0f172a', backgroundColor: '#ffffff', opacity: 1 }}
-                        className="w-full px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-900 font-mono text-xs font-medium focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                      />
-                    </div>
-                    <div>
-                      <select
-                        value={param.type}
-                        onChange={(e) => handleParamChange(pIdx, 'type', e.target.value)}
-                        style={{ color: '#0f172a', backgroundColor: '#ffffff', opacity: 1 }}
-                        className="w-full px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-900 font-mono text-xs font-medium focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                      >
-                        {DATA_TYPES.filter(t => t.id !== 'void').map(t => (
-                          <option key={t.id} value={t.id} style={{ color: '#0f172a', backgroundColor: '#ffffff' }}>
-                            {t.label}
-                          </option>
+                  {isCustomParam && (
+                    <div className="p-2.5 rounded-lg bg-emerald-50/60 border border-emerald-200 space-y-2">
+                      <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                        <label className="text-[11px] font-bold text-[#0D684D] shrink-0">
+                          Custom Param Type:
+                        </label>
+                        <input
+                          type="text"
+                          value={paramCustomValue}
+                          onChange={(e) => {
+                            const updated = [...parameters];
+                            updated[pIdx] = { ...updated[pIdx], type: 'custom', customType: e.target.value };
+                            setParameters(updated);
+                            recomputeTemplates(functionName, returnType, updated, customReturnType);
+                          }}
+                          placeholder="Enter custom parameter type (e.g. List<Integer>, Node*, double[])"
+                          style={{ color: '#0f172a', backgroundColor: '#ffffff', opacity: 1 }}
+                          className="flex-1 px-3 py-1.5 rounded-lg border border-emerald-300 bg-white text-slate-900 font-mono text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                        />
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {CUSTOM_TYPE_PRESETS.map(preset => (
+                          <button
+                            key={preset}
+                            type="button"
+                            onClick={() => {
+                              const updated = [...parameters];
+                              updated[pIdx] = { ...updated[pIdx], type: 'custom', customType: preset };
+                              setParameters(updated);
+                              recomputeTemplates(functionName, returnType, updated, customReturnType);
+                            }}
+                            className={`px-2 py-0.5 rounded-md font-mono text-[10px] font-semibold border transition-colors cursor-pointer ${
+                              paramCustomValue === preset
+                                ? 'bg-[#0D684D] text-white border-[#0D684D]'
+                                : 'bg-white text-slate-700 border-slate-300 hover:border-emerald-400'
+                            }`}
+                          >
+                            {preset}
+                          </button>
                         ))}
-                      </select>
+                      </div>
                     </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => handleRemoveParameter(pIdx)}
-                    className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors self-end sm:self-center"
-                    title="Remove parameter"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+                  )}
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>

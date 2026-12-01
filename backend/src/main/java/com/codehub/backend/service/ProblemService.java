@@ -13,9 +13,13 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import org.springframework.data.domain.Sort;
+
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -27,12 +31,23 @@ public class ProblemService {
     private final TestCaseRepository testCaseRepository;
     private final SubmissionRepository submissionRepository;
 
+    public Map<Long, Integer> getDisplayNumberMap() {
+        List<Problem> allProblems = problemRepository.findAll(Sort.by(Sort.Direction.ASC, "id"));
+        Map<Long, Integer> map = new HashMap<>();
+        int index = 1;
+        for (Problem prob : allProblems) {
+            map.put(prob.getId(), index++);
+        }
+        return map;
+    }
+
     public List<ProblemDto> getProblems(String query, Difficulty difficulty, String topic, User currentUser) {
         List<Problem> problems = problemRepository.searchProblems(
                 (query != null && !query.trim().isEmpty()) ? query.trim() : null,
                 difficulty,
                 (topic != null && !topic.trim().isEmpty() && !topic.equalsIgnoreCase("all")) ? topic.trim() : null
         );
+        Map<Long, Integer> displayNumberMap = getDisplayNumberMap();
 
         Set<Long> solvedProblemIds = new HashSet<>();
         Set<Long> attemptedProblemIds = new HashSet<>();
@@ -57,6 +72,7 @@ public class ProblemService {
 
             return ProblemDto.builder()
                     .id(p.getId())
+                    .displayNumber(displayNumberMap.getOrDefault(p.getId(), 1))
                     .title(p.getTitle())
                     .description(p.getDescription())
                     .difficulty(p.getDifficulty())
@@ -107,9 +123,11 @@ public class ProblemService {
         long totalSubs = submissionRepository.countByProblemId(p.getId());
         long acceptedSubs = submissionRepository.countByProblemIdAndSubmissionStatus(p.getId(), SubmissionStatus.ACCEPTED);
         long attemptedUsers = submissionRepository.countDistinctUsersByProblemId(p.getId());
+        int displayNumber = getDisplayNumberMap().getOrDefault(p.getId(), 1);
 
         return ProblemDto.builder()
                 .id(p.getId())
+                .displayNumber(displayNumber)
                 .title(p.getTitle())
                 .description(p.getDescription())
                 .difficulty(p.getDifficulty())

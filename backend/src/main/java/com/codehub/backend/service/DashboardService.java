@@ -8,6 +8,7 @@ import com.codehub.backend.model.*;
 import com.codehub.backend.repository.*;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.*;
 import java.util.stream.Collectors;
@@ -20,9 +21,12 @@ public class DashboardService {
     private final ProblemRepository problemRepository;
     private final SubmissionRepository submissionRepository;
     private final LeaderboardEntryRepository leaderboardEntryRepository;
+    private final EarnedMilestoneCertificateRepository earnedMilestoneCertificateRepository;
     private final SubmissionService submissionService;
     private final RegistrationSettingService registrationSettingService;
+    private final CourseService courseService;
 
+    @Transactional
     public DashboardDto.StudentDashboard getStudentDashboard(User user) {
         long totalProblems = problemRepository.count();
         long easyTotal = problemRepository.countByDifficulty(Difficulty.EASY);
@@ -52,6 +56,132 @@ public class DashboardService {
 
         // Next Challenge (first problem not yet solved by user)
         List<Problem> allProblems = problemRepository.findAll();
+        Map<String, Integer> topicTotals = new TreeMap<>();
+        for (Problem p : allProblems) {
+            String topic = p.getTopic() != null ? p.getTopic() : "General";
+            topicTotals.put(topic, topicTotals.getOrDefault(topic, 0) + 1);
+        }
+
+        // Track chronological solve dates (earliest ACCEPTED date per unique problem) for accurate certificate unlock dates
+        Map<Long, String> firstSolvedDateByProblem = new HashMap<>();
+        List<String> solveTimelineDates = new ArrayList<>();
+        List<Submission> chronologicalAccepted = userSubmissions.stream()
+                .filter(s -> s.getSubmissionStatus() == SubmissionStatus.ACCEPTED && s.getSubmittedAt() != null && s.getProblem() != null)
+                .sorted(Comparator.comparing(Submission::getSubmittedAt))
+                .collect(Collectors.toList());
+        for (Submission s : chronologicalAccepted) {
+            Long pid = s.getProblem().getId();
+            if (!firstSolvedDateByProblem.containsKey(pid)) {
+                String dateStr = s.getSubmittedAt().toLocalDate().toString();
+                firstSolvedDateByProblem.put(pid, dateStr);
+                solveTimelineDates.add(dateStr);
+            }
+        }
+
+        int totalSolvedCount = solvedProblems.size();
+        List<DashboardDto.CertificateItem> certificates = new ArrayList<>();
+
+        // Progressive Question-Solving Milestone Certificates (8 Milestones total):
+        // Milestone 1 = 6, Milestone 2 = 50, and for milestones 3..8: 2 * previous + 20 (120, 260, 540, 1100, 2220, 4460)
+        // Only expose completed (stored) milestones plus the single next milestone to complete.
+        String[] milestoneRankNames = {
+                "Foundation Problem Solver",
+                "Fifty-Challenge Achiever",
+                "Core DSA Achiever",
+                "Data Structures Specialist",
+                "Competitive Coding Pro",
+                "Algorithm Architect",
+                "Master Problem Solver",
+                "Grandmaster Coder"
+        };
+
+        int mLevel = 1;
+        int prevTarget = 6;
+        while (mLevel <= 8) {
+            int target;
+            if (mLevel == 1) {
+                target = 6;
+            } else if (mLevel == 2) {
+                target = 50;
+            } else {
+                target = (2 * prevTarget) + 20;
+            }
+            prevTarget = target;
+
+            String rankName = (mLevel - 1) < milestoneRankNames.length
+                    ? milestoneRankNames[mLevel - 1]
+                    : "Elite Problem Master";
+            String badgeLabel = "Milestone " + mLevel;
+            String mTitle = badgeLabel + " — " + rankName;
+            String mDesc = "Awarded for successfully solving " + target + " unique coding questions on CodeXa.";
+            String certCode = "CX-M" + mLevel + "-" + user.getId();
+
+            boolean unlocked = totalSolvedCount >= target;
+            if (unlocked) {
+                String computedDate = solveTimelineDates.size() >= target
+                        ? solveTimelineDates.get(target - 1)
+                        : (!solveTimelineDates.isEmpty() ? solveTimelineDates.get(solveTimelineDates.size() - 1) : java.time.LocalDate.now().toString());
+
+                final int currentLevel = mLevel;
+                final int currentTarget = target;
+                EarnedMilestoneCertificate stored = earnedMilestoneCertificateRepository
+                        .findByUserIdAndMilestoneLevel(user.getId(), currentLevel)
+                        .orElseGet(() -> EarnedMilestoneCertificate.builder()
+                                .user(user)
+                                .milestoneLevel(currentLevel)
+                                .certificateCode(certCode)
+                                .badgeLabel(badgeLabel)
+                                .title(mTitle)
+                                .description(mDesc)
+                                .targetCount(currentTarget)
+                                .earnedDate(computedDate)
+                                .build());
+
+                if (stored.getId() == null || stored.getTargetCount() != currentTarget || !mTitle.equals(stored.getTitle())) {
+                    stored.setCertificateCode(certCode);
+                    stored.setBadgeLabel(badgeLabel);
+                    stored.setTitle(mTitle);
+                    stored.setDescription(mDesc);
+                    stored.setTargetCount(currentTarget);
+                    if (stored.getEarnedDate() == null) {
+                        stored.setEarnedDate(computedDate);
+                    }
+                    stored = earnedMilestoneCertificateRepository.save(stored);
+                }
+
+                certificates.add(DashboardDto.CertificateItem.builder()
+                        .id(stored.getCertificateCode())
+                        .category("MILESTONE")
+                        .badgeLabel(stored.getBadgeLabel())
+                        .title(stored.getTitle())
+                        .description(stored.getDescription())
+                        .currentCount(target)
+                        .targetCount(target)
+                        .unlocked(true)
+                        .unlockedDate(stored.getEarnedDate())
+                        .build());
+
+                mLevel++;
+            } else {
+                // Only show the single next milestone that will be completed next
+                certificates.add(DashboardDto.CertificateItem.builder()
+                        .id(certCode)
+                        .category("MILESTONE")
+                        .badgeLabel(badgeLabel)
+                        .title(mTitle)
+                        .description(mDesc)
+                        .currentCount(Math.min(totalSolvedCount, target))
+                        .targetCount(target)
+                        .unlocked(false)
+                        .unlockedDate(null)
+                        .build());
+                break;
+            }
+        }
+
+        // Real Course Completion Certificates from Admin-managed courses (Java, Python, etc.) — independent of judge problem solving
+        certificates.addAll(courseService.getCourseCertificatesForUser(user));
+
         Problem nextProblem = allProblems.stream()
                 .filter(p -> !solvedProblemIds.contains(p.getId()))
                 .findFirst()
@@ -80,7 +210,9 @@ public class DashboardService {
         int maxStreak = 0;
         int currentStreak = 0;
         if (!userSubmissions.isEmpty()) {
-            List<java.time.LocalDate> uniqueDates = userSubmissions.stream()
+            // Only count days where at least one problem was solved (ACCEPTED)
+            List<java.time.LocalDate> uniqueSolvedDates = userSubmissions.stream()
+                    .filter(s -> s.getSubmissionStatus() == SubmissionStatus.ACCEPTED && s.getSubmittedAt() != null)
                     .map(s -> s.getSubmittedAt().toLocalDate())
                     .distinct()
                     .sorted()
@@ -88,7 +220,7 @@ public class DashboardService {
 
             int runningStreak = 0;
             java.time.LocalDate prevDate = null;
-            for (java.time.LocalDate d : uniqueDates) {
+            for (java.time.LocalDate d : uniqueSolvedDates) {
                 if (prevDate == null || d.equals(prevDate.plusDays(1))) {
                     runningStreak++;
                 } else {
@@ -100,10 +232,10 @@ public class DashboardService {
                 prevDate = d;
             }
 
-            java.time.LocalDate today = java.time.LocalDate.now();
-            Set<java.time.LocalDate> dateSet = new HashSet<>(uniqueDates);
-            java.time.LocalDate checkDate = dateSet.contains(today) ? today : today.minusDays(1);
-            while (dateSet.contains(checkDate)) {
+            // Current streak counts continuous solved days without any gap ending at the current day (today)
+            java.time.LocalDate checkDate = java.time.LocalDate.now();
+            Set<java.time.LocalDate> solvedDateSet = new HashSet<>(uniqueSolvedDates);
+            while (solvedDateSet.contains(checkDate)) {
                 currentStreak++;
                 checkDate = checkDate.minusDays(1);
             }
@@ -149,6 +281,8 @@ public class DashboardService {
                 .submissionCalendar(submissionCalendar)
                 .nextChallenge(nextChallengeDto)
                 .topicBreakdown(topicBreakdown)
+                .topicTotals(topicTotals)
+                .certificates(certificates)
                 .recentSubmissions(recent)
                 .build();
     }

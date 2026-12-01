@@ -229,7 +229,7 @@ export const ProblemsPage = () => {
                           to={`/problems/${prob.id}`}
                           className="font-semibold text-slate-900 group-hover:text-[#0D684D] transition-colors flex items-center gap-2"
                         >
-                          <span>{prob.id}.</span>
+                          <span>{prob.displayNumber || prob.id}.</span>
                           <span>{prob.title}</span>
                         </Link>
                       </td>

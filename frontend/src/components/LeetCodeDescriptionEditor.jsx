@@ -22,7 +22,7 @@ export const ProblemDescriptionEditor = ({
   value = '',
   onChange,
   placeholder = 'Write problem description, background, and task requirements...',
-  rows = 10
+  rows = 14
 }) => {
   const [tab, setTab] = useState('editor'); // 'editor' | 'preview'
   const textareaRef = useRef(null);
@@ -262,7 +262,7 @@ export const ProblemDescriptionEditor = ({
           onChange={(e) => onChange(e.target.value)}
           placeholder={placeholder}
           style={{ color: '#0f172a', backgroundColor: '#ffffff', opacity: 1, caretColor: '#0f172a' }}
-          className="w-full p-4 text-sm font-semibold text-slate-900 bg-white placeholder:text-slate-400 focus:outline-none leading-relaxed resize-y font-sans selection:bg-[#0D684D] selection:text-white"
+          className="w-full min-h-[260px] p-4 text-sm font-semibold text-slate-900 bg-white placeholder:text-slate-400 focus:outline-none leading-relaxed resize-y font-sans selection:bg-[#0D684D] selection:text-white"
         />
       ) : (
         <div className="p-5 min-h-[220px] bg-slate-50/50 space-y-2 overflow-y-auto max-h-[500px]">

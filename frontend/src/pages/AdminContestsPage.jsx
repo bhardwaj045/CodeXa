@@ -61,14 +61,17 @@ export const AdminContestsPage = () => {
   const [actionError, setActionError] = useState('');
   const navigate = useNavigate();
 
+  // Format local datetime as YYYY-MM-DDTHH:mm (without UTC offset distortion)
+  const formatLocalDateTimeInput = (offsetMinutes = 0) => {
+    const d = new Date(Date.now() + offsetMinutes * 60000);
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  };
+
   // Create Contest Form State
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
-  const [startTime, setStartTime] = useState(() => {
-    const d = new Date();
-    d.setMinutes(d.getMinutes() + 5);
-    return d.toISOString().slice(0, 16);
-  });
+  const [startTime, setStartTime] = useState(() => formatLocalDateTimeInput(5));
   const [durationMinutes, setDurationMinutes] = useState(120); // 2 Hours
   const [selectedProblemIds, setSelectedProblemIds] = useState([]);
   const [currentTime, setCurrentTime] = useState(Date.now());
@@ -276,6 +279,12 @@ export const AdminContestsPage = () => {
       return;
     }
 
+    if (probExamples.some(ex => !ex.explanation || !ex.explanation.trim())) {
+      setProbError('Explanation is required for every example.');
+      setProbActiveSection('B');
+      return;
+    }
+
     setProbSubmitting(true);
     setProbError('');
     try {
@@ -389,6 +398,13 @@ export const AdminContestsPage = () => {
     setActionError('');
     setActionSuccess('');
 
+    const parsedStartMs = startTime ? new Date(startTime).getTime() : NaN;
+    const currentMinuteMs = Math.floor(Date.now() / 60000) * 60000;
+    if (Number.isNaN(parsedStartMs) || parsedStartMs < currentMinuteMs) {
+      setActionError('Contest start date & time cannot be in the past. Please choose a current or future time.');
+      return;
+    }
+
     if (selectedProblemIds.length === 0) {
       setActionError('Please select at least 1 problem for the contest.');
       return;
@@ -466,6 +482,8 @@ export const AdminContestsPage = () => {
             </span>
             <button
               onClick={() => {
+                setActionError('');
+                setStartTime(formatLocalDateTimeInput(5));
                 if (allProblems.length >= 5 && selectedProblemIds.length === 0) {
                   setSelectedProblemIds(allProblems.slice(0, 5).map(p => p.id));
                 }
@@ -641,6 +659,15 @@ export const AdminContestsPage = () => {
               </div>
 
               <form onSubmit={handleCreateContest} className="space-y-4">
+                {actionError && (
+                  <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                      <span>{actionError}</span>
+                    </div>
+                    <button type="button" onClick={() => setActionError('')}><X className="w-3.5 h-3.5 text-rose-600" /></button>
+                  </div>
+                )}
                 <div>
                   <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
                     Contest Title *
@@ -678,8 +705,12 @@ export const AdminContestsPage = () => {
                     <input
                       type="datetime-local"
                       required
+                      min={formatLocalDateTimeInput(0)}
                       value={startTime}
-                      onChange={(e) => setStartTime(e.target.value)}
+                      onChange={(e) => {
+                        setActionError('');
+                        setStartTime(e.target.value);
+                      }}
                       style={{ color: '#0f172a', backgroundColor: '#ffffff', opacity: 1 }}
                       className="w-full px-4 py-2.5 rounded-xl border border-slate-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500 text-sm font-mono"
                     />
@@ -1069,14 +1100,15 @@ export const AdminContestsPage = () => {
                             </div>
                           </div>
                           <div>
-                            <label className="block text-[11px] font-bold text-slate-600 mb-0.5">Explanation (Optional)</label>
-                            <input
-                              type="text"
+                            <label className="block text-[11px] font-bold text-slate-600 mb-0.5">Explanation *</label>
+                            <textarea
+                              rows={4}
+                              required
                               value={ex.explanation}
                               onChange={(e) => handleExampleChange(idx, 'explanation', e.target.value)}
                               placeholder="Because nums[0] + nums[1] == 9, we return [0, 1]."
                               style={{ color: '#0f172a', backgroundColor: '#ffffff', opacity: 1 }}
-                              className="w-full px-3 py-1.5 rounded-lg border border-slate-300 text-xs focus:ring-1 focus:ring-emerald-500"
+                              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm leading-relaxed focus:ring-1 focus:ring-emerald-500 resize-y min-h-[100px]"
                             />
                           </div>
                         </div>
@@ -1306,12 +1338,12 @@ export const AdminContestsPage = () => {
                         Detailed Editorial & Intuition Walkthrough
                       </label>
                       <textarea
-                        rows={4}
+                        rows={8}
                         value={probEditorial}
                         onChange={(e) => setProbEditorial(e.target.value)}
                         placeholder="Explain the intuition, algorithm breakdown, edge case handling, and step-by-step reasoning..."
                         style={{ color: '#0f172a', backgroundColor: '#ffffff', opacity: 1 }}
-                        className="w-full px-3.5 py-2.5 rounded-xl border-2 border-slate-300 text-xs leading-relaxed focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                        className="w-full px-3.5 py-2.5 rounded-xl border-2 border-slate-300 text-sm leading-relaxed focus:outline-none focus:ring-2 focus:ring-emerald-500 resize-y min-h-[160px]"
                       />
                     </div>
                   </div>

@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { dashboardApi } from '../api/dashboardApi';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, X, AlertCircle } from 'lucide-react';
 
 export const RegisterPage = () => {
   const [role, setRole] = useState('STUDENT'); // 'STUDENT' or 'ADMIN'
@@ -15,9 +16,144 @@ export const RegisterPage = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [capacityInfo, setCapacityInfo] = useState(null);
-  const { register } = useAuth();
+  const { register, loginWithGoogle } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
+
+  // Google Sign-up View & State
+  const [showGoogleModal, setShowGoogleModal] = useState(false);
+  const [googleView, setGoogleView] = useState('choose_account'); // 'choose_account' | 'another_account'
+  const [anotherEmail, setAnotherEmail] = useState('');
+  const [anotherPassword, setAnotherPassword] = useState('');
+  const [showAnotherPassword, setShowAnotherPassword] = useState(false);
+  const [anotherName, setAnotherName] = useState('');
+  const [googleLoading, setGoogleLoading] = useState(false);
+  const [googleError, setGoogleError] = useState('');
+
+  // Initial Default accounts from device
+  const DEFAULT_DEVICE_ACCOUNTS = [
+    {
+      id: 'satyam-gmail',
+      name: 'Satyam Bhardwaj',
+      email: 'satyambhardwaj21547@gmail.com',
+      avatarBg: 'bg-gradient-to-tr from-amber-500 via-rose-500 to-indigo-600',
+      avatarLetter: 'S',
+    },
+    {
+      id: 'satyam-university',
+      name: 'Satyam Bhardwaj',
+      email: 'Satyam.25SCSE1010245@galgotiasuniversity.ac.in',
+      avatarBg: 'bg-[#0f766e]',
+      avatarLetter: 'S',
+    },
+    {
+      id: 'raj-gmail',
+      name: 'Raj',
+      email: 'rajpratap4756@gmail.com',
+      avatarBg: 'bg-[#ea580c]',
+      avatarLetter: 'R',
+    },
+  ];
+
+  // Device Google accounts saved in browser storage
+  const [deviceAccounts, setDeviceAccounts] = useState(() => {
+    try {
+      const saved = localStorage.getItem('codexa_device_google_accounts');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return parsed;
+        }
+      }
+    } catch (e) {
+      console.warn('Failed to parse saved device accounts', e);
+    }
+    return DEFAULT_DEVICE_ACCOUNTS;
+  });
+
+  const handleOpenGoogle = () => {
+    setGoogleError('');
+    setGoogleView('choose_account');
+    setAnotherEmail('');
+    setAnotherPassword('');
+    setShowAnotherPassword(false);
+    setAnotherName('');
+    setShowGoogleModal(true);
+  };
+
+  const handleExecuteGoogleLogin = async (selectedEmail, selectedName, pwd = null, shouldSaveToDevice = false) => {
+    const targetEmail = (selectedEmail || anotherEmail).trim();
+    if (!targetEmail) {
+      setGoogleError('Please enter a valid Google account email address.');
+      return;
+    }
+
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(targetEmail)) {
+      setGoogleError('Wrong email format: Please enter a valid email address (e.g. name@gmail.com).');
+      return;
+    }
+
+    if (shouldSaveToDevice || pwd !== null) {
+      if (!pwd || pwd.trim().length < 6) {
+        setGoogleError('Password is too short: Must be at least 6 characters long.');
+        return;
+      }
+    }
+
+    setGoogleLoading(true);
+    setGoogleError('');
+    try {
+      const derivedName = selectedName || anotherName || targetEmail.split('@')[0];
+      const capitalizedName = derivedName.charAt(0).toUpperCase() + derivedName.slice(1);
+
+      const user = await loginWithGoogle({
+        email: targetEmail,
+        name: capitalizedName,
+        password: pwd || undefined,
+      });
+
+      if (shouldSaveToDevice) {
+        setDeviceAccounts((prev) => {
+          const exists = prev.some((acc) => acc.email.toLowerCase() === targetEmail.toLowerCase());
+          if (exists) return prev;
+          const bgColors = ['bg-[#0f766e]', 'bg-[#ea580c]', 'bg-[#2563eb]', 'bg-[#7c3aed]', 'bg-[#059669]', 'bg-[#c026d3]'];
+          const randomBg = bgColors[prev.length % bgColors.length];
+          const updated = [
+            ...prev,
+            {
+              id: `account-${Date.now()}`,
+              name: capitalizedName,
+              email: targetEmail,
+              avatarBg: randomBg,
+              avatarLetter: capitalizedName.charAt(0).toUpperCase() || 'G',
+            },
+          ];
+          try {
+            localStorage.setItem('codexa_device_google_accounts', JSON.stringify(updated));
+          } catch (e) {
+            console.warn('Failed to save to localStorage', e);
+          }
+          return updated;
+        });
+      }
+
+      setShowGoogleModal(false);
+      const searchParams = new URLSearchParams(location.search);
+      const redirectParam = searchParams.get('redirect');
+      if (redirectParam) {
+        navigate(redirectParam);
+      } else if (user.userRole === 'ADMIN') {
+        navigate('/admin');
+      } else {
+        navigate('/dashboard');
+      }
+    } catch (err) {
+      setGoogleError(err.response?.data?.message || err.message || 'Google sign-up failed. Please check your email and password.');
+    } finally {
+      setGoogleLoading(false);
+    }
+  };
 
   useEffect(() => {
     const fetchLimit = async () => {
@@ -47,8 +183,19 @@ export const RegisterPage = () => {
       return;
     }
 
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      setError('Wrong email format: Please enter a valid email address (e.g. you@example.com).');
+      return;
+    }
+
+    if (password.length < 6) {
+      setError('Password is too short: Must be at least 6 characters long.');
+      return;
+    }
+
     if (password !== confirmPassword) {
-      setError('Passwords do not match');
+      setError('Passwords do not match. Please re-enter matching passwords.');
       return;
     }
 
@@ -59,7 +206,7 @@ export const RegisterPage = () => {
 
     setLoading(true);
     try {
-      const user = await register(name, email, password, role, role === 'ADMIN' ? adminSecretKey.trim() : null);
+      const user = await register(name, trimmedEmail, password, role, role === 'ADMIN' ? adminSecretKey.trim() : null);
       const searchParams = new URLSearchParams(location.search);
       const redirectParam = searchParams.get('redirect');
       if (redirectParam) {
@@ -176,9 +323,7 @@ export const RegisterPage = () => {
               Join CodeXa
             </h2>
             <p className="text-xs text-slate-500 mt-1">
-              {role === 'ADMIN'
-                ? 'Register a platform administrator account (requires Admin Secret Key).'
-                : 'Enter your details to create your student account and start coding.'}
+              Enter your details to create your student account and start coding.
             </p>
           </div>
 
@@ -188,36 +333,44 @@ export const RegisterPage = () => {
             </div>
           )}
 
-          {/* Account Type Toggle */}
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-2">
-              Select account type to register
-            </label>
-            <div className="grid grid-cols-2 gap-2 p-1 bg-slate-50 border border-slate-200 rounded-xl">
+          {/* GOOGLE SIGN-UP BUTTON (For Student Role) */}
+          {role === 'STUDENT' && (
+            <div className="space-y-4">
               <button
                 type="button"
-                onClick={() => handleRoleToggle('STUDENT')}
-                className={`py-2 text-xs font-bold rounded-lg transition-all cursor-pointer ${
-                  role === 'STUDENT'
-                    ? 'bg-white text-[#0D684D] border border-emerald-300 shadow-sm'
-                    : 'text-slate-500 hover:text-slate-900'
-                }`}
+                onClick={handleOpenGoogle}
+                disabled={googleLoading}
+                className="w-full py-3 px-4 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold shadow-xs transition-all flex items-center justify-center gap-3 hover:border-slate-400 active:scale-[0.98] cursor-pointer disabled:opacity-60"
               >
-                Student
+                <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24">
+                  <path
+                    fill="#4285F4"
+                    d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
+                  />
+                  <path
+                    fill="#34A853"
+                    d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
+                  />
+                  <path
+                    fill="#FBBC05"
+                    d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"
+                  />
+                  <path
+                    fill="#EA4335"
+                    d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"
+                  />
+                </svg>
+                <span>{googleLoading ? 'Connecting...' : 'Continue with Google'}</span>
               </button>
-              <button
-                type="button"
-                onClick={() => handleRoleToggle('ADMIN')}
-                className={`py-2 text-xs font-bold rounded-lg transition-all cursor-pointer ${
-                  role === 'ADMIN'
-                    ? 'bg-white text-slate-900 border border-slate-300 shadow-sm'
-                    : 'text-slate-500 hover:text-slate-900'
-                }`}
-              >
-                Admin (Restricted)
-              </button>
+
+              <div className="relative flex items-center justify-center">
+                <div className="w-full border-t border-slate-200"></div>
+                <span className="bg-white px-3 text-[11px] font-semibold text-slate-400 uppercase tracking-wider absolute">
+                  or register with email
+                </span>
+              </div>
             </div>
-          </div>
+          )}
 
           <form onSubmit={handleSubmit} className="space-y-4">
             {/* Full Name */}
@@ -243,11 +396,31 @@ export const RegisterPage = () => {
               <input
                 type="email"
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  if (error) setError('');
+                }}
                 placeholder="you@example.com"
                 required
-                className="w-full px-4 py-3 rounded-xl border border-slate-200 bg-slate-50/80 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#0D684D] focus:bg-white transition-all"
+                className={`w-full px-4 py-3 rounded-xl border text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none transition-all ${
+                  email.trim().length === 0
+                    ? 'border-slate-200 bg-slate-50/80 focus:border-[#0D684D] focus:bg-white'
+                    : /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())
+                    ? 'border-emerald-500 bg-emerald-50/20 focus:border-emerald-600 focus:bg-white'
+                    : 'border-rose-400 bg-rose-50/20 focus:border-rose-500 focus:bg-white'
+                }`}
               />
+              {email.trim().length > 0 && (
+                <p className={`text-[11px] mt-1 font-medium flex items-center gap-1 ${
+                  /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) ? 'text-emerald-600' : 'text-rose-600'
+                }`}>
+                  {/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) ? (
+                    <>✓ Email format is valid</>
+                  ) : (
+                    <>✕ Wrong email format (e.g. you@example.com)</>
+                  )}
+                </p>
+              )}
             </div>
 
             {/* Password */}
@@ -259,7 +432,7 @@ export const RegisterPage = () => {
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
-                  className="text-[11px] font-semibold text-[#0D684D] hover:underline"
+                  className="text-[11px] font-semibold text-[#0D684D] hover:underline cursor-pointer"
                 >
                   {showPassword ? 'Hide' : 'Show'}
                 </button>
@@ -267,12 +440,31 @@ export const RegisterPage = () => {
               <input
                 type={showPassword ? 'text' : 'password'}
                 value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Create a password"
+                onChange={(e) => {
+                  setPassword(e.target.value);
+                  if (error) setError('');
+                }}
+                placeholder="Create a password (min 6 characters)"
                 required
-                className="w-full px-4 py-3 rounded-xl border border-slate-200 bg-slate-50/80 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#0D684D] focus:bg-white transition-all"
+                className={`w-full px-4 py-3 rounded-xl border text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none transition-all ${
+                  password.length === 0
+                    ? 'border-slate-200 bg-slate-50/80 focus:border-[#0D684D] focus:bg-white'
+                    : password.length >= 6
+                    ? 'border-emerald-500 bg-emerald-50/20 focus:border-emerald-600 focus:bg-white'
+                    : 'border-rose-400 bg-rose-50/20 focus:border-rose-500 focus:bg-white'
+                }`}
               />
-              <p className="text-[11px] text-slate-400 mt-1">Use 8-72 characters for your password.</p>
+              {password.length > 0 && (
+                <p className={`text-[11px] mt-1 font-medium flex items-center gap-1 ${
+                  password.length >= 6 ? 'text-emerald-600' : 'text-rose-600'
+                }`}>
+                  {password.length >= 6 ? (
+                    <>✓ Password length is good (6+ characters)</>
+                  ) : (
+                    <>✕ Password too short: at least 6 characters required ({password.length}/6)</>
+                  )}
+                </p>
+              )}
             </div>
 
             {/* Confirm Password */}
@@ -283,32 +475,32 @@ export const RegisterPage = () => {
               <input
                 type={showPassword ? 'text' : 'password'}
                 value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
+                onChange={(e) => {
+                  setConfirmPassword(e.target.value);
+                  if (error) setError('');
+                }}
                 placeholder="Re-enter your password"
                 required
-                className="w-full px-4 py-3 rounded-xl border border-slate-200 bg-slate-50/80 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#0D684D] focus:bg-white transition-all"
+                className={`w-full px-4 py-3 rounded-xl border text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none transition-all ${
+                  confirmPassword.length === 0
+                    ? 'border-slate-200 bg-slate-50/80 focus:border-[#0D684D] focus:bg-white'
+                    : confirmPassword === password
+                    ? 'border-emerald-500 bg-emerald-50/20 focus:border-emerald-600 focus:bg-white'
+                    : 'border-rose-400 bg-rose-50/20 focus:border-rose-500 focus:bg-white'
+                }`}
               />
-            </div>
-
-            {/* Admin Secret Key (Visible only when Admin role is selected) */}
-            {role === 'ADMIN' && (
-              <div className="space-y-1.5 p-3 rounded-xl bg-amber-50 border border-amber-200">
-                <label className="block text-xs font-bold text-amber-900">
-                  Admin Master Secret Key *
-                </label>
-                <input
-                  type="password"
-                  value={adminSecretKey}
-                  onChange={(e) => setAdminSecretKey(e.target.value)}
-                  placeholder="Enter administrator secret key"
-                  required
-                  className="w-full px-3 py-2 rounded-lg border border-amber-300 bg-white text-xs font-mono text-slate-900 focus:outline-none focus:border-amber-600"
-                />
-                <p className="text-[10px] text-amber-800 leading-relaxed">
-                  Administrator registration is restricted to authorized platform personnel. If you are a student or learner, please select <strong>Student</strong> above.
+              {confirmPassword.length > 0 && (
+                <p className={`text-[11px] mt-1 font-medium flex items-center gap-1 ${
+                  confirmPassword === password ? 'text-emerald-600' : 'text-rose-600'
+                }`}>
+                  {confirmPassword === password ? (
+                    <>✓ Passwords match</>
+                  ) : (
+                    <>✕ Passwords do not match</>
+                  )}
                 </p>
-              </div>
-            )}
+              )}
+            </div>
 
             {/* Submit Button */}
             <button
@@ -316,13 +508,7 @@ export const RegisterPage = () => {
               disabled={loading}
               className="w-full py-3.5 px-4 rounded-xl text-white text-sm font-semibold bg-[#0D684D] hover:bg-[#0A543E] shadow-sm transition-all flex items-center justify-center gap-1.5 active:scale-98 cursor-pointer"
             >
-              <span>
-                {loading
-                  ? 'Creating account...'
-                  : role === 'ADMIN'
-                  ? 'Register as Administrator →'
-                  : 'Create Student Account →'}
-              </span>
+              <span>{loading ? 'Creating account...' : 'Create Student Account →'}</span>
             </button>
           </form>
 
@@ -334,6 +520,271 @@ export const RegisterPage = () => {
           </p>
         </div>
       </div>
+
+      {/* AUTHENTIC GOOGLE "CHOOSE AN ACCOUNT" MODAL (DARK THEME EXACT REPLICA) */}
+      {showGoogleModal && createPortal(
+        <div className="fixed inset-0 z-[9999] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-[#131314] text-white rounded-[28px] max-w-2xl w-full shadow-2xl border border-[#3c4043] overflow-hidden animate-in zoom-in-95 font-sans">
+            {/* Top Google Header Bar */}
+            <div className="flex items-center justify-between px-6 sm:px-8 pt-5 pb-3 border-b border-[#28292a]">
+              <div className="flex items-center gap-2.5">
+                <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24">
+                  <path
+                    fill="#4285F4"
+                    d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
+                  />
+                  <path
+                    fill="#34A853"
+                    d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
+                  />
+                  <path
+                    fill="#FBBC05"
+                    d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"
+                  />
+                  <path
+                    fill="#EA4335"
+                    d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"
+                  />
+                </svg>
+                <span className="text-xs font-medium text-[#e8eaed]">Sign in with Google</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowGoogleModal(false)}
+                className="p-1 rounded-full text-slate-400 hover:text-white hover:bg-[#28292a] transition-colors cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {googleError && (
+              <div className="mx-6 sm:mx-8 mt-4 p-3 rounded-xl bg-rose-950/80 border border-rose-800 text-xs font-medium text-rose-300 flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0 text-rose-400" />
+                <span>{googleError}</span>
+              </div>
+            )}
+
+            {/* Main Content Grid: Left branding, Right accounts */}
+            <div className="grid grid-cols-1 md:grid-cols-2 p-6 sm:p-8 gap-8 items-start">
+              {/* Left Column: CodeXa Branding */}
+              <div className="space-y-3">
+                <div className="w-12 h-12 rounded-xl bg-[#0D684D] text-white font-mono font-bold text-lg flex items-center justify-center shadow-md border border-emerald-500/30">
+                  &lt;/&gt;
+                </div>
+                <h2 className="text-3xl sm:text-4xl font-normal text-white tracking-tight leading-tight pt-2">
+                  Choose an account
+                </h2>
+                <p className="text-sm text-[#e8eaed]">
+                  to continue to <span className="text-[#8ab4f8] font-medium hover:underline cursor-pointer">CodeXa</span>
+                </p>
+              </div>
+
+              {/* Right Column: Account List or "Use another account" view */}
+              <div>
+                {googleView === 'choose_account' ? (
+                  <div className="space-y-1">
+                    <div className="divide-y divide-[#3c4043] border-b border-[#3c4043]">
+                      {/* Dynamically list all device accounts */}
+                      {deviceAccounts.map((account) => (
+                        <button
+                          key={account.id || account.email}
+                          type="button"
+                          onClick={() => handleExecuteGoogleLogin(account.email, account.name)}
+                          disabled={googleLoading}
+                          className="w-full py-3.5 px-3 rounded-xl hover:bg-[#28292a] transition-colors flex items-center gap-3.5 text-left group cursor-pointer"
+                        >
+                          <div className={`w-9 h-9 rounded-full ${account.avatarBg || 'bg-indigo-600'} text-white font-bold text-sm flex items-center justify-center shrink-0 ring-1 ring-white/10 shadow-sm`}>
+                            {account.avatarLetter || account.name?.charAt(0) || 'G'}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="text-sm font-medium text-[#e8eaed] group-hover:text-white truncate">
+                              {account.name}
+                            </div>
+                            <div className="text-xs text-[#9aa0a6] truncate font-mono text-[11px]">
+                              {account.email}
+                            </div>
+                          </div>
+                        </button>
+                      ))}
+
+                      {/* Option: Use another account */}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setGoogleError('');
+                          setAnotherEmail('');
+                          setAnotherPassword('');
+                          setShowAnotherPassword(false);
+                          setAnotherName('');
+                          setGoogleView('another_account');
+                        }}
+                        className="w-full py-3.5 px-3 rounded-xl hover:bg-[#28292a] transition-colors flex items-center gap-3.5 text-left group cursor-pointer"
+                      >
+                        <div className="w-9 h-9 rounded-full border border-[#5f6368] text-[#e8eaed] flex items-center justify-center shrink-0">
+                          <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M5.121 17.804A13.937 13.937 0 0112 16c2.5 0 4.847.655 6.879 1.804M15 10a3 3 0 11-6 0 3 3 0 016 0zm6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                          </svg>
+                        </div>
+                        <div className="text-sm font-medium text-[#e8eaed] group-hover:text-white">
+                          Use another account
+                        </div>
+                      </button>
+                    </div>
+
+                    {/* Footer Policy Notes */}
+                    <div className="pt-6 text-xs text-[#9aa0a6] leading-relaxed">
+                      Before using this app, you can review CodeXa’s{' '}
+                      <span className="text-[#8ab4f8] hover:underline cursor-pointer">Privacy Policy</span> and{' '}
+                      <span className="text-[#8ab4f8] hover:underline cursor-pointer">Terms of Service</span>.
+                    </div>
+                  </div>
+                ) : (
+                  /* Form for "Use another account": Takes Gmail + Password, signs in and saves to device */
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      handleExecuteGoogleLogin(anotherEmail, anotherName, anotherPassword, true);
+                    }}
+                    className="space-y-4 animate-in fade-in-50"
+                  >
+                    <div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setGoogleError('');
+                          setGoogleView('choose_account');
+                        }}
+                        className="text-xs text-[#8ab4f8] hover:underline flex items-center gap-1 mb-2 cursor-pointer font-medium"
+                      >
+                        ← Back to account list
+                      </button>
+                      <h3 className="text-base font-medium text-white">
+                        Sign in with Google
+                      </h3>
+                      <p className="text-xs text-[#9aa0a6] mt-0.5">
+                        Enter your Gmail and password to sign in and save this account to your device
+                      </p>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-medium text-[#e8eaed] mb-1">
+                        Gmail address *
+                      </label>
+                      <input
+                        type="email"
+                        required
+                        value={anotherEmail}
+                        onChange={(e) => {
+                          setAnotherEmail(e.target.value);
+                          if (googleError) setGoogleError('');
+                        }}
+                        placeholder="yourname@gmail.com"
+                        className={`w-full px-3.5 py-2.5 rounded-lg border bg-[#1e1f20] text-white text-sm focus:outline-none transition-colors ${
+                          anotherEmail.trim().length === 0
+                            ? 'border-[#5f6368] focus:border-[#8ab4f8]'
+                            : /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(anotherEmail.trim())
+                            ? 'border-emerald-500 focus:border-emerald-400'
+                            : 'border-rose-500 focus:border-rose-400'
+                        }`}
+                      />
+                      {anotherEmail.trim().length > 0 && (
+                        <p className={`text-[11px] mt-1 font-medium flex items-center gap-1 ${
+                          /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(anotherEmail.trim())
+                            ? 'text-emerald-400'
+                            : 'text-rose-400'
+                        }`}>
+                          {/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(anotherEmail.trim()) ? (
+                            <>✓ Email format is correct</>
+                          ) : (
+                            <>✕ Wrong email format (e.g. name@gmail.com)</>
+                          )}
+                        </p>
+                      )}
+                    </div>
+
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="block text-[11px] font-medium text-[#e8eaed]">
+                          Password *
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => setShowAnotherPassword(!showAnotherPassword)}
+                          className="text-[11px] text-[#8ab4f8] hover:underline cursor-pointer"
+                        >
+                          {showAnotherPassword ? 'Hide' : 'Show'}
+                        </button>
+                      </div>
+                      <input
+                        type={showAnotherPassword ? 'text' : 'password'}
+                        required
+                        value={anotherPassword}
+                        onChange={(e) => {
+                          setAnotherPassword(e.target.value);
+                          if (googleError) setGoogleError('');
+                        }}
+                        placeholder="Enter your password (min 6 characters)"
+                        className={`w-full px-3.5 py-2.5 rounded-lg border bg-[#1e1f20] text-white text-sm focus:outline-none transition-colors ${
+                          anotherPassword.length === 0
+                            ? 'border-[#5f6368] focus:border-[#8ab4f8]'
+                            : anotherPassword.length >= 6
+                            ? 'border-emerald-500 focus:border-emerald-400'
+                            : 'border-rose-500 focus:border-rose-400'
+                        }`}
+                      />
+                      {anotherPassword.length > 0 && (
+                        <p className={`text-[11px] mt-1 font-medium flex items-center gap-1 ${
+                          anotherPassword.length >= 6 ? 'text-emerald-400' : 'text-rose-400'
+                        }`}>
+                          {anotherPassword.length >= 6 ? (
+                            <>✓ Password length is good (6+ characters)</>
+                          ) : (
+                            <>✕ Password too short: at least 6 characters required ({anotherPassword.length}/6)</>
+                          )}
+                        </p>
+                      )}
+                      <p className="text-[11px] text-[#9aa0a6] mt-1.5 flex items-center gap-1">
+                        🔒 Authenticates existing accounts or creates a new student account &amp; saves to this device
+                      </p>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-medium text-[#e8eaed] mb-1">
+                        Your Name (Optional)
+                      </label>
+                      <input
+                        type="text"
+                        value={anotherName}
+                        onChange={(e) => setAnotherName(e.target.value)}
+                        placeholder="e.g. Satyam Bhardwaj"
+                        className="w-full px-3.5 py-2.5 rounded-lg border border-[#5f6368] bg-[#1e1f20] text-white text-sm focus:border-[#8ab4f8] focus:outline-none focus:ring-1 focus:ring-[#8ab4f8]"
+                      />
+                    </div>
+
+                    <div className="flex items-center justify-end gap-3 pt-2">
+                      <button
+                        type="button"
+                        onClick={() => setGoogleView('choose_account')}
+                        className="px-4 py-2 text-xs font-medium text-[#8ab4f8] hover:bg-[#28292a] rounded-full transition-colors cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={googleLoading}
+                        className="px-6 py-2 rounded-full bg-[#8ab4f8] hover:bg-[#a8c7fa] text-[#040c19] text-xs font-semibold shadow-md transition-colors cursor-pointer disabled:opacity-60"
+                      >
+                        {googleLoading ? 'Signing in...' : 'Sign In & Save to Device'}
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
     </div>
   );
 };

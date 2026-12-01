@@ -14,6 +14,7 @@ import java.time.LocalDateTime;
 @Builder
 public class ProblemDto {
     private Long id;
+    private int displayNumber;
     private String title;
     private String description;
     private Difficulty difficulty;

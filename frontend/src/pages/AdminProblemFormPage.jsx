@@ -338,6 +338,11 @@ export const AdminProblemFormPage = () => {
       return;
     }
 
+    if (examples.some(ex => !ex.explanation || !ex.explanation.trim())) {
+      setFormError('Explanation is required for every example.');
+      return;
+    }
+
     setLoading(true);
     setStatusMessage('Saving problem definition & starter code...');
 
@@ -683,7 +688,7 @@ export const AdminProblemFormPage = () => {
                   value={description}
                   onChange={setDescription}
                   placeholder={`Given an array of integers nums and an integer target, return indices of the two numbers such that they add up to target.\n\nYou may assume that each input would have exactly one solution, and you may not use the same element twice.\n\nYou can return the answer in any order.`}
-                  rows={8}
+                  rows={14}
                 />
               </div>
 
@@ -765,15 +770,16 @@ export const AdminProblemFormPage = () => {
 
                       <div>
                         <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1">
-                          Explanation (Optional)
+                          Explanation *
                         </label>
-                        <input
-                          type="text"
+                        <textarea
+                          rows={4}
+                          required
                           value={ex.explanation}
                           onChange={(e) => handleExampleChange(exIdx, 'explanation', e.target.value)}
                           placeholder="Because nums[0] + nums[1] == 9, we return [0, 1]."
                           style={{ color: '#0f172a', backgroundColor: '#ffffff', opacity: 1 }}
-                          className="w-full px-3 py-1.5 rounded-xl border border-slate-300 bg-white text-slate-900 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                          className="w-full px-4 py-2.5 rounded-xl border border-slate-300 bg-white text-slate-900 text-sm leading-relaxed focus:outline-none focus:ring-2 focus:ring-emerald-500 resize-y min-h-[110px]"
                         />
                       </div>
                     </div>
@@ -1056,12 +1062,12 @@ export const AdminProblemFormPage = () => {
                   Detailed Solution Explanation / Editorial Walkthrough
                 </label>
                 <textarea
-                  rows={5}
+                  rows={9}
                   value={editorial}
                   onChange={(e) => setEditorial(e.target.value)}
                   placeholder="Explain why naive brute-force is insufficient, and walk through how the optimal algorithm solves it step-by-step..."
                   style={{ color: '#0f172a', backgroundColor: '#ffffff', opacity: 1 }}
-                  className="w-full px-4 py-3 rounded-xl border border-slate-300 bg-white text-slate-900 text-xs leading-relaxed focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  className="w-full px-4 py-3 rounded-xl border border-slate-300 bg-white text-slate-900 text-sm leading-relaxed focus:outline-none focus:ring-2 focus:ring-emerald-500 resize-y min-h-[180px]"
                 />
               </div>
             </div>
@@ -1124,8 +1130,8 @@ export const AdminProblemFormPage = () => {
               </div>
             </div>
 
-            {/* SUBMIT BUTTON BAR */}
-            <div className="p-5 rounded-2xl bg-white border border-slate-300 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4 sticky bottom-4 z-40 backdrop-blur-md">
+            {/* SUBMIT BUTTON BAR - Fixed at the end (not floating/sticky on scroll) */}
+            <div className="mt-8 p-5 rounded-2xl bg-white border border-slate-300 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="text-xs text-slate-500">
                 {statusMessage || 'All required fields validated. Multi-language starter templates generated.'}
               </div>

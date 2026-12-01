@@ -76,6 +76,20 @@ export const AuthProvider = ({ children }) => {
     return userData;
   };
 
+  const loginWithGoogle = async (googleData) => {
+    const res = await authApi.googleLogin(googleData);
+    const { token: jwt, id, name, email: userEmail, userRole } = res.data;
+    const userData = { id, name, email: userEmail, userRole };
+
+    setToken(jwt);
+    setUser(userData);
+    localStorage.setItem('codexa_token', jwt);
+    localStorage.setItem('codexa_user', JSON.stringify(userData));
+    localStorage.setItem('codehub_token', jwt);
+    localStorage.setItem('codehub_user', JSON.stringify(userData));
+    return userData;
+  };
+
   const logout = () => {
     setUser(null);
     setToken(null);
@@ -95,6 +109,7 @@ export const AuthProvider = ({ children }) => {
         isAdmin: user?.userRole === 'ADMIN' || user?.role === 'ADMIN' || user?.email === 'admin@codexa.com' || user?.email === 'anishbhardwaj377@gmail.com',
         isStudent: (user?.userRole === 'STUDENT' || user?.role === 'STUDENT') && user?.email !== 'admin@codexa.com' && user?.email !== 'anishbhardwaj377@gmail.com',
         login,
+        loginWithGoogle,
         register,
         logout,
       }}

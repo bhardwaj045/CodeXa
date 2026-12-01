@@ -10,6 +10,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 @Service
@@ -20,6 +21,7 @@ public class SubmissionService {
     private final SubmissionRepository submissionRepository;
     private final SubmissionResultRepository submissionResultRepository;
     private final ProblemRepository problemRepository;
+    private final ProblemService problemService;
     private final TestCaseRepository testCaseRepository;
     private final LeaderboardService leaderboardService;
     private final JudgeEngine judgeEngine;
@@ -43,27 +45,46 @@ public class SubmissionService {
                     req.getProgrammingLanguage(), req.getSourceCode(), req.getCustomInput().trim()
             );
 
-            boolean isOk = exec.getStatus() == ResultStatus.PASSED;
+            boolean hasExpected = req.getExpectedOutput() != null && !req.getExpectedOutput().trim().isEmpty();
+            boolean matches = true;
+            if (hasExpected) {
+                matches = judgeEngine.compareOutputs(exec.getStdout(), req.getExpectedOutput().trim());
+            }
+
+            SubmissionStatus status;
+            if (exec.getStatus() == ResultStatus.COMPILATION_ERROR) {
+                status = SubmissionStatus.COMPILATION_ERROR;
+            } else if (exec.getStatus() == ResultStatus.RUNTIME_ERROR) {
+                status = SubmissionStatus.RUNTIME_ERROR;
+            } else if (exec.getStatus() == ResultStatus.TIME_LIMIT_EXCEEDED) {
+                status = SubmissionStatus.TIME_LIMIT_EXCEEDED;
+            } else if (hasExpected && !matches) {
+                status = SubmissionStatus.WRONG_ANSWER;
+            } else {
+                status = SubmissionStatus.ACCEPTED;
+            }
+
             details.add(SubmissionDto.ResultDetail.builder()
                     .testCaseId(0L)
                     .testCaseOrder(1)
-                    .status(exec.getStatus())
+                    .status(status == SubmissionStatus.ACCEPTED ? ResultStatus.PASSED : exec.getStatus() != ResultStatus.PASSED ? exec.getStatus() : ResultStatus.FAILED)
                     .input(req.getCustomInput().trim())
                     .actualOutput(exec.getStdout())
-                    .expectedOutput("Custom Input Execution")
+                    .expectedOutput(hasExpected ? req.getExpectedOutput().trim() : "Custom Input Execution")
                     .executionTimeMs(exec.getExecutionTimeMs())
                     .memoryUsedKb(exec.getMemoryUsedKb())
                     .isHidden(false)
                     .build());
 
             return SubmissionDto.RunResponse.builder()
-                    .status(isOk ? SubmissionStatus.ACCEPTED : SubmissionStatus.RUNTIME_ERROR)
+                    .status(status)
                     .stdout(exec.getStdout())
                     .stderr(exec.getStderr())
                     .executionTimeMs(exec.getExecutionTimeMs())
                     .memoryUsedKb(exec.getMemoryUsedKb())
-                    .passed(isOk)
+                    .passed(status == SubmissionStatus.ACCEPTED)
                     .actualOutput(exec.getStdout())
+                    .expectedOutput(hasExpected ? req.getExpectedOutput().trim() : "")
                     .testCaseResults(details)
                     .build();
         }
@@ -144,15 +165,22 @@ public class SubmissionService {
 
         if (req.getContestId() != null && user != null && user.getUserRole() != UserRole.ADMIN) {
             if (!contestService.isUserRegisteredForContest(req.getContestId(), user.getId())) {
-                throw new RuntimeException("You are not registered for this contest. Only participants who registered before the contest started can submit solutions.");
+                throw new RuntimeException("You are not registered for this contest. Please register in the Contest Arena before submitting solutions.");
+            }
+            if (contestService.isUserFinishedContest(req.getContestId(), user.getId())) {
+                throw new RuntimeException("You have already submitted and finished this contest.");
             }
         }
+
+        String codeToSave = (req.getUserSourceCode() != null && !req.getUserSourceCode().isBlank())
+                ? req.getUserSourceCode().trim()
+                : req.getSourceCode();
 
         Submission submission = Submission.builder()
                 .user(user)
                 .problem(problem)
                 .programmingLanguage(req.getProgrammingLanguage())
-                .sourceCode(req.getSourceCode())
+                .sourceCode(codeToSave)
                 .contestId(req.getContestId())
                 .submissionStatus(SubmissionStatus.RUNNING)
                 .build();
@@ -167,6 +195,8 @@ public class SubmissionService {
         long totalExecutionTime = 0;
         long maxMemoryUsed = 0;
         int passedCount = 0;
+        String firstErrorMessage = null;
+        String firstStderr = null;
 
         for (TestCase tc : allCases) {
             JudgeEngine.ExecutionResult exec = judgeEngine.execute(
@@ -181,19 +211,34 @@ public class SubmissionService {
 
             if (exec.getStatus() == ResultStatus.COMPILATION_ERROR) {
                 resultStatus = ResultStatus.COMPILATION_ERROR;
-                if (finalStatus == SubmissionStatus.ACCEPTED) finalStatus = SubmissionStatus.COMPILATION_ERROR;
+                if (finalStatus == SubmissionStatus.ACCEPTED) {
+                    finalStatus = SubmissionStatus.COMPILATION_ERROR;
+                    firstErrorMessage = "Compilation Error: Please check compiler output below.";
+                    firstStderr = exec.getStderr();
+                }
             } else if (exec.getStatus() == ResultStatus.TIME_LIMIT_EXCEEDED) {
                 resultStatus = ResultStatus.TIME_LIMIT_EXCEEDED;
-                if (finalStatus == SubmissionStatus.ACCEPTED) finalStatus = SubmissionStatus.TIME_LIMIT_EXCEEDED;
+                if (finalStatus == SubmissionStatus.ACCEPTED) {
+                    finalStatus = SubmissionStatus.TIME_LIMIT_EXCEEDED;
+                    firstErrorMessage = "Time Limit Exceeded (> 5.0 seconds).";
+                    firstStderr = exec.getStderr();
+                }
             } else if (exec.getStatus() == ResultStatus.RUNTIME_ERROR) {
                 resultStatus = ResultStatus.RUNTIME_ERROR;
-                if (finalStatus == SubmissionStatus.ACCEPTED) finalStatus = SubmissionStatus.RUNTIME_ERROR;
+                if (finalStatus == SubmissionStatus.ACCEPTED) {
+                    finalStatus = SubmissionStatus.RUNTIME_ERROR;
+                    firstErrorMessage = "Runtime Error: An unhandled exception occurred.";
+                    firstStderr = exec.getStderr();
+                }
             } else if (matches) {
                 resultStatus = ResultStatus.PASSED;
                 passedCount++;
             } else {
                 resultStatus = ResultStatus.FAILED;
-                if (finalStatus == SubmissionStatus.ACCEPTED) finalStatus = SubmissionStatus.WRONG_ANSWER;
+                if (finalStatus == SubmissionStatus.ACCEPTED) {
+                    finalStatus = SubmissionStatus.WRONG_ANSWER;
+                    firstErrorMessage = "Wrong Answer on test case #" + tc.getTestCaseOrder() + ".";
+                }
             }
 
             SubmissionResult sr = SubmissionResult.builder()
@@ -217,7 +262,13 @@ public class SubmissionService {
                     .executionTimeMs(exec.getExecutionTimeMs())
                     .memoryUsedKb(exec.getMemoryUsedKb())
                     .isHidden(tc.isHidden())
+                    .stderr(exec.getStderr())
                     .build());
+
+            if (exec.getStatus() == ResultStatus.COMPILATION_ERROR) {
+                // Subsequent test cases will hit the exact same compilation error; skip them
+                break;
+            }
         }
 
         submissionResultRepository.saveAll(resultsToSave);
@@ -239,12 +290,14 @@ public class SubmissionService {
             contestService.handleContestSubmission(finishedSubmission);
         }
 
-        return mapToDto(finishedSubmission, allCases.size(), passedCount, details);
+        Map<Long, Integer> displayNumberMap = problemService.getDisplayNumberMap();
+        return mapToDto(finishedSubmission, allCases.size(), passedCount, details, firstErrorMessage, firstStderr, displayNumberMap);
     }
 
     public List<SubmissionDto.Response> getUserSubmissions(Long userId) {
+        Map<Long, Integer> displayNumberMap = problemService.getDisplayNumberMap();
         return submissionRepository.findByUserIdOrderBySubmittedAtDesc(userId).stream()
-                .map(s -> mapToDto(s, 0, 0, null))
+                .map(s -> mapToDto(s, 0, 0, null, null, null, displayNumberMap))
                 .collect(Collectors.toList());
     }
 
@@ -252,25 +305,29 @@ public class SubmissionService {
         List<Submission> list = user != null
                 ? submissionRepository.findByUserIdAndProblemIdOrderBySubmittedAtDesc(user.getId(), problemId)
                 : submissionRepository.findByProblemIdOrderBySubmittedAtDesc(problemId);
+        Map<Long, Integer> displayNumberMap = problemService.getDisplayNumberMap();
 
         return list.stream()
-                .map(s -> mapToDto(s, 0, 0, null))
+                .map(s -> mapToDto(s, 0, 0, null, null, null, displayNumberMap))
                 .collect(Collectors.toList());
     }
 
     public List<SubmissionDto.Response> getAllSubmissions() {
+        Map<Long, Integer> displayNumberMap = problemService.getDisplayNumberMap();
         return submissionRepository.findAllByOrderBySubmittedAtDesc().stream()
                 .limit(50)
-                .map(s -> mapToDto(s, 0, 0, null))
+                .map(s -> mapToDto(s, 0, 0, null, null, null, displayNumberMap))
                 .collect(Collectors.toList());
     }
 
-    private SubmissionDto.Response mapToDto(Submission s, int totalCases, int passedCases, List<SubmissionDto.ResultDetail> details) {
+    private SubmissionDto.Response mapToDto(Submission s, int totalCases, int passedCases, List<SubmissionDto.ResultDetail> details, String errorMessage, String stderr, Map<Long, Integer> displayNumberMap) {
+        Long pid = s.getProblem().getId();
         return SubmissionDto.Response.builder()
                 .id(s.getId())
                 .userId(s.getUser().getId())
                 .userName(s.getUser().getName())
-                .problemId(s.getProblem().getId())
+                .problemId(pid)
+                .problemNumber(displayNumberMap.getOrDefault(pid, pid.intValue()))
                 .problemTitle(s.getProblem().getTitle())
                 .programmingLanguage(s.getProgrammingLanguage())
                 .submissionStatus(s.getSubmissionStatus())
@@ -281,6 +338,8 @@ public class SubmissionService {
                 .sourceCode(s.getSourceCode())
                 .totalTestCases(totalCases)
                 .passedTestCases(passedCases)
+                .errorMessage(errorMessage)
+                .stderr(stderr)
                 .results(details)
                 .build();
     }

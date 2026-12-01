@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom';
 import { dashboardApi } from '../api/dashboardApi';
 import { submissionApi } from '../api/submissionApi';
 import { AppLayout } from '../components/AppLayout';
-import { Flame, Copy, Check, X, Calendar, Clock, Sparkles } from 'lucide-react';
+import { Flame, Copy, Check, X, Calendar, Clock, Sparkles, Award, CheckCircle2, Lock } from 'lucide-react';
 
 export const UserDashboardPage = () => {
   const [data, setData] = useState(null);
@@ -161,19 +161,25 @@ export const UserDashboardPage = () => {
     };
   }, [d.submissionCalendar]);
 
-  // Dynamic Weekly Activity (past 7 days calculated from real submissions)
+  // Dynamic Weekly Activity (past 7 days calculated from real submissions in local timezone)
   const daysOfWeek = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   const today = new Date();
+  const formatLocalDate = (dt) => {
+    const yyyy = dt.getFullYear();
+    const mm = String(dt.getMonth() + 1).padStart(2, '0');
+    const dd = String(dt.getDate()).padStart(2, '0');
+    return `${yyyy}-${mm}-${dd}`;
+  };
   const weeklyData = [];
   for (let i = 6; i >= 0; i--) {
     const dt = new Date();
     dt.setDate(today.getDate() - i);
-    const dayStr = dt.toISOString().split('T')[0];
+    const dayStr = formatLocalDate(dt);
     const dayLabel = daysOfWeek[dt.getDay()];
     const count = (d.submissionCalendar && d.submissionCalendar[dayStr]) || (
       (d.recentSubmissions || []).filter(s => {
         if (!s.submittedAt) return false;
-        return new Date(s.submittedAt).toISOString().split('T')[0] === dayStr;
+        return formatLocalDate(new Date(s.submittedAt)) === dayStr;
       }).length
     );
     weeklyData.push({ day: dayLabel, count });
@@ -522,6 +528,70 @@ export const UserDashboardPage = () => {
               </div>
               <p className="text-[11px] text-slate-500 mt-1">{hardPercent}% completed</p>
             </div>
+          </div>
+        </div>
+
+        {/* MILESTONES & CERTIFICATES SUMMARY CARD */}
+        <div className="bg-white rounded-2xl p-6 border border-slate-300 shadow-sm space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-[#EBF7F2] text-[#0D684D] border border-emerald-200 flex items-center justify-center">
+                <Award className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-slate-900">Milestones &amp; Certificates</h3>
+                <p className="text-xs text-slate-500">
+                  Track your active milestone goal, stored certificates, and course completions
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <Link
+                to="/certificates"
+                className="px-3.5 py-2 rounded-xl bg-[#0D684D] hover:bg-[#0A543E] text-white text-xs font-semibold transition-colors"
+              >
+                View Certificates &rarr;
+              </Link>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-2.5">
+            {((d.certificates || []).filter(c => c.category === 'MILESTONE').length > 0
+              ? (d.certificates || []).filter(c => c.category === 'MILESTONE')
+              : [{ id: 'fallback-m1', badgeLabel: 'Milestone 1', targetCount: 6, currentCount: d.problemsSolved || 0, unlocked: (d.problemsSolved || 0) >= 6 }]
+            ).map((m) => {
+              const unlocked = m.unlocked;
+              const current = m.currentCount ?? Math.min(d.problemsSolved || 0, m.targetCount);
+              const pct = Math.round((current / Math.max(1, m.targetCount)) * 100);
+              const levelLabel = `M${(m.badgeLabel || '1').replace(/\D+/g, '')}`;
+              return (
+                <div
+                  key={m.id || levelLabel}
+                  className={`p-3.5 rounded-xl border min-w-[170px] flex-1 max-w-[260px] ${
+                    unlocked ? 'bg-[#EBF7F2]/70 border-emerald-300' : 'bg-slate-50 border-slate-200'
+                  } space-y-2`}
+                >
+                  <div className="flex items-center justify-between text-xs font-bold">
+                    <span className={unlocked ? 'text-[#0D684D]' : 'text-slate-700'}>{levelLabel}</span>
+                    {unlocked ? (
+                      <span className="inline-flex items-center gap-1 text-emerald-700">
+                        <CheckCircle2 className="w-3.5 h-3.5" /> Stored
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 text-slate-400 font-medium">
+                        <Lock className="w-3 h-3" /> {current}/{m.targetCount}
+                      </span>
+                    )}
+                  </div>
+                  <div className="w-full h-1.5 bg-white rounded-full overflow-hidden border border-slate-200">
+                    <div
+                      className={`h-full rounded-full ${unlocked ? 'bg-[#0D684D]' : 'bg-amber-500'}`}
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </div>
 

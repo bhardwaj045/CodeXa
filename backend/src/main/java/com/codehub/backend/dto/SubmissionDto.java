@@ -27,6 +27,8 @@ public class SubmissionDto {
         @NotBlank(message = "Source code is required")
         private String sourceCode;
 
+        private String userSourceCode;
+
         private Long contestId;
     }
 
@@ -46,6 +48,7 @@ public class SubmissionDto {
         private String sourceCode;
 
         private String customInput;
+        private String expectedOutput;
     }
 
     @Getter
@@ -63,6 +66,7 @@ public class SubmissionDto {
         private Long executionTimeMs;
         private Long memoryUsedKb;
         private boolean isHidden;
+        private String stderr;
     }
 
     @Getter
@@ -92,6 +96,7 @@ public class SubmissionDto {
         private Long userId;
         private String userName;
         private Long problemId;
+        private int problemNumber;
         private String problemTitle;
         private ProgrammingLanguage programmingLanguage;
         private SubmissionStatus submissionStatus;
@@ -102,6 +107,8 @@ public class SubmissionDto {
         private Long contestId;
         private int totalTestCases;
         private int passedTestCases;
+        private String errorMessage;
+        private String stderr;
         private List<ResultDetail> results;
     }
 }

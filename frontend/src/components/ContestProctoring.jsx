@@ -15,6 +15,7 @@ import {
   Ban
 } from 'lucide-react';
 import { proctoringService } from '../utils/proctoringService';
+import { proctoringApi } from '../api/proctoringApi';
 
 // Play an instant synthesized warning beep using Web Audio API
 const playWarningBeep = () => {
@@ -45,6 +46,9 @@ export const ContestProctoring = ({
   onBan
 }) => {
   const videoRef = useRef(null);
+  const streamRef = useRef(null);
+  const canvasRef = useRef(null);
+  const sendingFrameRef = useRef(false);
   const [stream, setStream] = useState(null);
   const [cameraStatus, setCameraStatus] = useState('prompting'); // 'prompting', 'active', 'denied'
   const [cameraError, setCameraError] = useState('');
@@ -92,6 +96,10 @@ export const ContestProctoring = ({
         audio: false
       });
 
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((track) => track.stop());
+      }
+      streamRef.current = mediaStream;
       setStream(mediaStream);
       setCameraStatus('active');
 
@@ -103,7 +111,7 @@ export const ContestProctoring = ({
       setCameraStatus('denied');
       setShowPermissionModal(true);
       if (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError') {
-        setCameraError('Camera permission was denied. Live webcam monitoring is required for proctored contests.');
+        setCameraError('Camera permission was denied. Live webcam monitoring is required for proctoring contests.');
       } else if (err.name === 'NotFoundError' || err.name === 'DevicesNotFoundError') {
         setCameraError('No webcam was detected on your device.');
       } else {
@@ -117,8 +125,9 @@ export const ContestProctoring = ({
 
     return () => {
       // Clean up camera stream on unmount
-      if (stream) {
-        stream.getTracks().forEach((track) => track.stop());
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((track) => track.stop());
+        streamRef.current = null;
       }
     };
   }, []);
@@ -130,11 +139,88 @@ export const ContestProctoring = ({
     }
   }, [stream, isMinimized]);
 
+  // Stream live webcam frames & telemetry to backend proctoring relay
+  useEffect(() => {
+    if (!contestId || !userId) return;
+
+    if (!canvasRef.current) {
+      canvasRef.current = document.createElement('canvas');
+      canvasRef.current.width = 320;
+      canvasRef.current.height = 240;
+    }
+
+    const pushHeartbeat = async () => {
+      if (sendingFrameRef.current) return;
+      sendingFrameRef.current = true;
+      try {
+        let frameDataUrl = null;
+        const video = videoRef.current;
+        if (cameraStatus === 'active' && video && video.readyState >= 2 && video.videoWidth > 0) {
+          const canvas = canvasRef.current;
+          const ctx = canvas.getContext('2d');
+          if (ctx) {
+            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+            frameDataUrl = canvas.toDataURL('image/jpeg', 0.55);
+          }
+        }
+
+        const banCheck = proctoringService.checkUserBan(userId);
+        const existingWarnings = proctoringService.getWarnings(contestId, userId);
+
+        const res = await proctoringApi.sendHeartbeat(contestId, {
+          frameDataUrl,
+          cameraActive: cameraStatus === 'active',
+          warningsCount: existingWarnings.length,
+          isBanned: banCheck.isBanned,
+          bannedUntil: banCheck.bannedUntil || null,
+          warnings: existingWarnings.slice(0, 20),
+        });
+
+        // Apply admin-issued ban or unban from server
+        const serverFeed = res?.data;
+        if (serverFeed) {
+          if (serverFeed.banned && !banCheck.isBanned) {
+            const info = proctoringService.banUser(
+              userId,
+              userName,
+              contestId,
+              'Administrator disqualified this contestant for security violations'
+            );
+            setIsBanned(true);
+            setBanInfo(info);
+            if (onBan) onBan(info);
+          } else if (!serverFeed.banned && banCheck.isBanned && serverFeed.warningsCount === 0) {
+            proctoringService.unbanUser(userId, contestId);
+            setIsBanned(false);
+            setBanInfo(null);
+            setViolations([]);
+          }
+        }
+      } catch {
+        // Ignore transient network errors during frame push
+      } finally {
+        sendingFrameRef.current = false;
+      }
+    };
+
+    pushHeartbeat();
+    const interval = setInterval(pushHeartbeat, 700);
+    return () => clearInterval(interval);
+  }, [contestId, userId, userName, cameraStatus]);
+
   // 2. Trigger violation warning
   const recordViolation = (reason, code = 'PROCTOR_VIOLATION') => {
     playWarningBeep();
 
     const result = proctoringService.recordViolation(contestId, userId, userName, reason, code);
+
+    if (contestId && userId) {
+      proctoringApi.recordViolation(contestId, {
+        reason,
+        violationType: code,
+        time: new Date().toLocaleTimeString(),
+      }).catch(() => {});
+    }
 
     setViolations(result.warnings || []);
 
@@ -297,42 +383,40 @@ export const ContestProctoring = ({
           </div>
         </div>
 
-        {/* Video Camera Feed */}
-        {!isMinimized && (
-          <div className="relative bg-black aspect-video flex items-center justify-center overflow-hidden">
-            {cameraStatus === 'active' ? (
-              <>
-                <video
-                  ref={videoRef}
-                  autoPlay
-                  playsInline
-                  muted
-                  className="w-full h-full object-cover transform -scale-x-100" // Mirror view
-                />
-                <div className="absolute top-2 left-2 px-2 py-0.5 rounded bg-black/60 backdrop-blur-xs text-[10px] font-mono text-emerald-400 flex items-center gap-1 border border-emerald-500/30">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping"></span>
-                  <span>REC • LIVE</span>
-                </div>
-              </>
-            ) : cameraStatus === 'prompting' ? (
-              <div className="p-4 text-center space-y-2">
-                <div className="w-6 h-6 border-2 border-emerald-400 border-t-transparent rounded-full animate-spin mx-auto"></div>
-                <p className="text-[11px] text-slate-300">Connecting webcam...</p>
+        {/* Video Camera Feed (kept mounted so frame relay continues even when minimized) */}
+        <div className={isMinimized ? 'hidden' : 'relative bg-black aspect-video flex items-center justify-center overflow-hidden'}>
+          {cameraStatus === 'active' ? (
+            <>
+              <video
+                ref={videoRef}
+                autoPlay
+                playsInline
+                muted
+                className="w-full h-full object-cover transform -scale-x-100" // Mirror view
+              />
+              <div className="absolute top-2 left-2 px-2 py-0.5 rounded bg-black/60 backdrop-blur-xs text-[10px] font-mono text-emerald-400 flex items-center gap-1 border border-emerald-500/30">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping"></span>
+                <span>REC • LIVE</span>
               </div>
-            ) : (
-              <div className="p-3 text-center space-y-2">
-                <CameraOff className="w-6 h-6 text-rose-400 mx-auto" />
-                <p className="text-[10px] text-rose-300 leading-tight">Camera not accessible</p>
-                <button
-                  onClick={startCamera}
-                  className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-bold transition-all shadow-xs"
-                >
-                  Enable Camera
-                </button>
-              </div>
-            )}
-          </div>
-        )}
+            </>
+          ) : cameraStatus === 'prompting' ? (
+            <div className="p-4 text-center space-y-2">
+              <div className="w-6 h-6 border-2 border-emerald-400 border-t-transparent rounded-full animate-spin mx-auto"></div>
+              <p className="text-[11px] text-slate-300">Connecting webcam...</p>
+            </div>
+          ) : (
+            <div className="p-3 text-center space-y-2">
+              <CameraOff className="w-6 h-6 text-rose-400 mx-auto" />
+              <p className="text-[10px] text-rose-300 leading-tight">Camera not accessible</p>
+              <button
+                onClick={startCamera}
+                className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-bold transition-all shadow-xs"
+              >
+                Enable Camera
+              </button>
+            </div>
+          )}
+        </div>
 
         {/* Anti-Cheat Status Footer */}
         <div className="px-3 py-1.5 bg-slate-900 flex items-center justify-between text-[10px] text-slate-400 border-t border-slate-800">

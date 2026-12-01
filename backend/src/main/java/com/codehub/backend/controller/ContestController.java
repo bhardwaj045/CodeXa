@@ -86,15 +86,27 @@ public class ContestController {
         return ResponseEntity.ok(contestService.joinContest(id, user));
     }
 
+    @PostMapping("/{id}/finish")
+    public ResponseEntity<?> finishContest(
+            @PathVariable Long id,
+            @AuthenticationPrincipal User user) {
+        if (user == null) {
+            return ResponseEntity.status(401).body(Map.of("message", "Please sign in to submit the contest."));
+        }
+        return ResponseEntity.ok(contestService.finishContestForUser(id, user));
+    }
+
     @GetMapping("/{id}/leaderboard")
     public ResponseEntity<List<ContestDto.LeaderboardEntryResponse>> getContestLeaderboard(
-            @PathVariable Long id) {
-        return ResponseEntity.ok(contestService.getContestLeaderboard(id));
+            @PathVariable Long id,
+            @AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(contestService.getContestLeaderboard(id, user));
     }
 
     @GetMapping("/{id}/submissions")
     public ResponseEntity<List<SubmissionDto.Response>> getContestSubmissions(
-            @PathVariable Long id) {
-        return ResponseEntity.ok(contestService.getContestSubmissions(id));
+            @PathVariable Long id,
+            @AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(contestService.getContestSubmissions(id, user));
     }
 }

@@ -31,6 +31,7 @@ public class DataInitializer implements CommandLineRunner {
         private final ContestRepository contestRepository;
         private final ContestProblemRepository contestProblemRepository;
         private final ContestParticipantRepository contestParticipantRepository;
+        private final CourseRepository courseRepository;
         private final PasswordEncoder passwordEncoder;
 
         @Override
@@ -39,6 +40,7 @@ public class DataInitializer implements CommandLineRunner {
                 ensureAdminAccount();
                 ensureStudentAccount();
                 cleanupDemoSubmissions();
+                ensureDefaultCourses();
 
                 if (problemRepository.count() >= 11) {
                         ensureDefaultContest();
@@ -419,5 +421,75 @@ public class DataInitializer implements CommandLineRunner {
                 });
 
                 log.info("Default 2-Hour Coding Contest seeded with 5 problems successfully!");
+        }
+
+        private void ensureDefaultCourses() {
+                if (courseRepository.count() > 0) {
+                        return;
+                }
+
+                User admin = userRepository.findAll().stream()
+                                .filter(u -> u.getUserRole() == UserRole.ADMIN)
+                                .findFirst()
+                                .orElse(null);
+
+                Course javaCourse = Course.builder()
+                                .title("Java Programming Course")
+                                .category("Java")
+                                .level("Beginner to Intermediate")
+                                .description("Master core Java syntax, OOP concepts, Collections Framework, and exception handling with guided lessons.")
+                                .durationLabel("6 Hours")
+                                .published(true)
+                                .createdBy(admin)
+                                .build();
+                javaCourse.getLessons().add(CourseLesson.builder()
+                                .course(javaCourse).lessonOrder(1).title("1. Java Syntax, Variables & Control Flow")
+                                .durationMinutes(25)
+                                .content("Understand JVM execution, primitive types (int, double, boolean, char), conditionals, loops, and standard I/O using Scanner.")
+                                .build());
+                javaCourse.getLessons().add(CourseLesson.builder()
+                                .course(javaCourse).lessonOrder(2).title("2. Object-Oriented Programming (Classes, Inheritance & Polymorphism)")
+                                .durationMinutes(35)
+                                .content("Learn encapsulation, constructors, method overriding, interfaces, abstract classes, and clean object design in Java.")
+                                .build());
+                javaCourse.getLessons().add(CourseLesson.builder()
+                                .course(javaCourse).lessonOrder(3).title("3. Java Collections Framework (List, Set, HashMap)")
+                                .durationMinutes(30)
+                                .content("Use ArrayList, HashMap, HashSet, Stack, and Queue efficiently along with iterators and time-complexity trade-offs.")
+                                .build());
+                javaCourse.getLessons().add(CourseLesson.builder()
+                                .course(javaCourse).lessonOrder(4).title("4. Strings, Streams & Exception Handling")
+                                .durationMinutes(30)
+                                .content("Work with immutable Strings, StringBuilder, try-catch-finally blocks, custom exceptions, and modern Java Stream pipelines.")
+                                .build());
+                courseRepository.save(javaCourse);
+
+                Course pythonCourse = Course.builder()
+                                .title("Python Programming Course")
+                                .category("Python")
+                                .level("Beginner to Intermediate")
+                                .description("Learn Python from fundamentals to Pythonic data structures, comprehensions, functions, and clean problem-solving patterns.")
+                                .durationLabel("5 Hours")
+                                .published(true)
+                                .createdBy(admin)
+                                .build();
+                pythonCourse.getLessons().add(CourseLesson.builder()
+                                .course(pythonCourse).lessonOrder(1).title("1. Python Basics, Types & Control Structures")
+                                .durationMinutes(20)
+                                .content("Explore dynamic typing, strings, slicing, indentation rules, if/elif/else, for/while loops, and range() iteration.")
+                                .build());
+                pythonCourse.getLessons().add(CourseLesson.builder()
+                                .course(pythonCourse).lessonOrder(2).title("2. Lists, Tuples, Dictionaries & Sets")
+                                .durationMinutes(30)
+                                .content("Master Python built-in collections, list/dict comprehensions, hashing with sets/dicts, and O(1) lookup structures.")
+                                .build());
+                pythonCourse.getLessons().add(CourseLesson.builder()
+                                .course(pythonCourse).lessonOrder(3).title("3. Functions, Modules & OOP in Python")
+                                .durationMinutes(30)
+                                .content("Write reusable functions with *args/**kwargs, lambda expressions, classes, __init__ methods, and standard library modules.")
+                                .build());
+                courseRepository.save(pythonCourse);
+
+                log.info("Default Java & Python courses seeded successfully!");
         }
 }

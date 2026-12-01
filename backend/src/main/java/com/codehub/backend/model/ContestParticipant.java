@@ -47,4 +47,11 @@ public class ContestParticipant {
 
     @Column(name = "rank_position")
     private Integer rankPosition;
+
+    @Column(name = "finished")
+    @Builder.Default
+    private Boolean finished = false;
+
+    @Column(name = "finished_at")
+    private LocalDateTime finishedAt;
 }

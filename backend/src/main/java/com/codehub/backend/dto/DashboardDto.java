@@ -33,7 +33,27 @@ public class DashboardDto {
         private Map<String, Integer> submissionCalendar;
         private ProblemDto nextChallenge;
         private Map<String, Integer> topicBreakdown;
+        private Map<String, Integer> topicTotals;
+        private List<CertificateItem> certificates;
         private List<SubmissionDto.Response> recentSubmissions;
+    }
+
+    @Getter
+    @Setter
+    @NoArgsConstructor
+    @AllArgsConstructor
+    @Builder
+    public static class CertificateItem {
+        private String id;
+        private Long courseId;
+        private String category; // MILESTONE or COURSE
+        private String badgeLabel;
+        private String title;
+        private String description;
+        private int currentCount;
+        private int targetCount;
+        private boolean unlocked;
+        private String unlockedDate;
     }
 
     @Getter

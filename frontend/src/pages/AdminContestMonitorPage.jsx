@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useParams, Link } from 'react-router-dom';
 import { contestApi } from '../api/contestApi';
+import { proctoringApi } from '../api/proctoringApi';
 import { AppLayout } from '../components/AppLayout';
 import { proctoringService } from '../utils/proctoringService';
 import { 
@@ -55,10 +56,63 @@ export const AdminContestMonitorPage = () => {
   const [timeLeft, setTimeLeft] = useState({ hours: 0, minutes: 0, seconds: 0, isFinished: false });
   const [startCountdown, setStartCountdown] = useState({ hours: 0, minutes: 0, seconds: 0 });
   const [proctoringUpdateTick, setProctoringUpdateTick] = useState(0);
+  const [liveFeedsMap, setLiveFeedsMap] = useState({});
+  const [modalStudentFeed, setModalStudentFeed] = useState(null);
 
   useEffect(() => {
     fetchData(true);
   }, [id]);
+
+  // Poll live webcam feeds from backend proctoring relay
+  useEffect(() => {
+    let active = true;
+    const fetchFeeds = async () => {
+      try {
+        const res = await proctoringApi.getContestFeeds(id);
+        if (!active) return;
+        const map = {};
+        (res.data || []).forEach((feed) => {
+          if (feed?.userId != null) {
+            map[feed.userId] = feed;
+          }
+        });
+        setLiveFeedsMap(map);
+      } catch {
+        // Ignore transient polling failures
+      }
+    };
+
+    fetchFeeds();
+    if (!autoRefresh) return () => { active = false; };
+    const feedInterval = setInterval(fetchFeeds, 1000);
+    return () => {
+      active = false;
+      clearInterval(feedInterval);
+    };
+  }, [id, autoRefresh]);
+
+  // Fast 500ms live stream polling for currently opened student video modal
+  useEffect(() => {
+    if (!selectedLiveStudent?.userId) {
+      setModalStudentFeed(null);
+      return;
+    }
+    let active = true;
+    const pollSingleFeed = async () => {
+      try {
+        const res = await proctoringApi.getStudentFeed(id, selectedLiveStudent.userId);
+        if (active && res?.data) {
+          setModalStudentFeed(res.data);
+        }
+      } catch {}
+    };
+    pollSingleFeed();
+    const timer = setInterval(pollSingleFeed, 500);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [id, selectedLiveStudent?.userId]);
 
   // Subscribe to real-time anti-cheat proctoring events
   useEffect(() => {
@@ -141,32 +195,77 @@ export const AdminContestMonitorPage = () => {
     setTimeout(() => setCopied(false), 2000);
   };
 
-  // Compile full contestant roster combining leaderboard and live proctoring roster
+  // Compile full contestant roster combining leaderboard, backend live feeds, and local proctoring roster
   const rosterData = proctoringService.getContestRoster(id);
   const contestantsMap = new Map();
+
+  const mergeWarnings = (localWarnings = [], serverWarnings = []) => {
+    const byId = new Map();
+    [...serverWarnings, ...localWarnings].forEach((w) => {
+      const key = w.id || `${w.time}-${w.reason}`;
+      if (!byId.has(key)) byId.set(key, w);
+    });
+    return Array.from(byId.values()).sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+  };
 
   // 1. Add all from leaderboard
   leaderboard.forEach((entry) => {
     const banCheck = proctoringService.checkUserBan(entry.userId);
-    const warnings = proctoringService.getWarnings(id, entry.userId);
+    const localWarnings = proctoringService.getWarnings(id, entry.userId);
+    const liveFeed = liveFeedsMap[entry.userId];
+    const warnings = mergeWarnings(localWarnings, liveFeed?.warnings || []);
+    const warningsCount = Math.max(warnings.length, liveFeed?.warningsCount || 0);
+    const isBanned = banCheck.isBanned || Boolean(liveFeed?.banned) || warningsCount >= 5;
+
     contestantsMap.set(entry.userId, {
       userId: entry.userId,
-      userName: entry.userName || `Contestant #${entry.userId}`,
+      userName: entry.userName || liveFeed?.userName || `Contestant #${entry.userId}`,
       score: entry.score || 0,
       problemsSolved: entry.problemsSolved || 0,
       penaltyMinutes: entry.penaltyMinutes || 0,
       rank: entry.rank,
-      warningsCount: warnings.length,
+      warningsCount,
       warnings,
-      isBanned: banCheck.isBanned || warnings.length >= 5,
-      bannedUntil: banCheck.bannedUntil,
+      isBanned,
+      bannedUntil: liveFeed?.bannedUntil || banCheck.bannedUntil,
       formattedExpiry: banCheck.formattedExpiry,
-      cameraActive: true,
-      lastSeen: Date.now()
+      cameraActive: liveFeed ? Boolean(liveFeed.cameraActive) : false,
+      frameDataUrl: liveFeed?.frameDataUrl || null,
+      lastFrameAt: liveFeed?.lastFrameAt || 0,
+      lastSeen: liveFeed?.lastSeenAt || Date.now()
     });
   });
 
-  // 2. Add any active contestants in roster who haven't made submissions yet
+  // 2. Add any active contestants from backend live proctoring feeds
+  Object.values(liveFeedsMap).forEach((liveFeed) => {
+    if (!contestantsMap.has(liveFeed.userId)) {
+      const banCheck = proctoringService.checkUserBan(liveFeed.userId);
+      const localWarnings = proctoringService.getWarnings(id, liveFeed.userId);
+      const warnings = mergeWarnings(localWarnings, liveFeed.warnings || []);
+      const warningsCount = Math.max(warnings.length, liveFeed.warningsCount || 0);
+      const isBanned = banCheck.isBanned || Boolean(liveFeed.banned) || warningsCount >= 5;
+
+      contestantsMap.set(liveFeed.userId, {
+        userId: liveFeed.userId,
+        userName: liveFeed.userName || `Contestant #${liveFeed.userId}`,
+        score: 0,
+        problemsSolved: 0,
+        penaltyMinutes: 0,
+        rank: '-',
+        warningsCount,
+        warnings,
+        isBanned,
+        bannedUntil: liveFeed.bannedUntil || banCheck.bannedUntil,
+        formattedExpiry: banCheck.formattedExpiry,
+        cameraActive: Boolean(liveFeed.cameraActive),
+        frameDataUrl: liveFeed.frameDataUrl || null,
+        lastFrameAt: liveFeed.lastFrameAt || 0,
+        lastSeen: liveFeed.lastSeenAt || Date.now()
+      });
+    }
+  });
+
+  // 3. Add any active contestants in localStorage roster not yet in map
   Object.values(rosterData).forEach((r) => {
     if (!contestantsMap.has(r.userId)) {
       const banCheck = proctoringService.checkUserBan(r.userId);
@@ -183,7 +282,9 @@ export const AdminContestMonitorPage = () => {
         isBanned: banCheck.isBanned || warnings.length >= 5,
         bannedUntil: banCheck.bannedUntil,
         formattedExpiry: banCheck.formattedExpiry,
-        cameraActive: r.cameraActive !== false,
+        cameraActive: false,
+        frameDataUrl: null,
+        lastFrameAt: 0,
         lastSeen: r.lastSeen || Date.now()
       });
     }
@@ -203,24 +304,38 @@ export const AdminContestMonitorPage = () => {
 
   // Admin Actions for Contestants
   const handleIssueWarning = (contestant) => {
-    const result = proctoringService.recordViolation(
+    const reason = 'Administrator manual security flag: Suspicious activity observed on live webcam feed';
+    proctoringService.recordViolation(
       id,
       contestant.userId,
       contestant.userName,
-      'Administrator manual security flag: Suspicious activity observed on live webcam feed',
+      reason,
       'ADMIN_MANUAL_WARNING'
     );
+    proctoringApi.adminAction(id, {
+      userId: contestant.userId,
+      userName: contestant.userName,
+      action: 'WARN',
+      reason
+    }).catch(() => {});
     setProctoringUpdateTick((prev) => prev + 1);
   };
 
   const handleBanContestant = (contestant) => {
     if (window.confirm(`Are you sure you want to block ${contestant.userName} from contests for 1 Month?`)) {
+      const reason = 'Administrator manual security disqualification (1-Month Contest Ban)';
       proctoringService.banUser(
         contestant.userId,
         contestant.userName,
         id,
-        'Administrator manual security disqualification (1-Month Contest Ban)'
+        reason
       );
+      proctoringApi.adminAction(id, {
+        userId: contestant.userId,
+        userName: contestant.userName,
+        action: 'BAN',
+        reason
+      }).catch(() => {});
       setProctoringUpdateTick((prev) => prev + 1);
     }
   };
@@ -228,6 +343,11 @@ export const AdminContestMonitorPage = () => {
   const handleUnbanContestant = (contestant) => {
     if (window.confirm(`Pardon ${contestant.userName} and clear all warnings / 1-month ban?`)) {
       proctoringService.unbanUser(contestant.userId, id);
+      proctoringApi.adminAction(id, {
+        userId: contestant.userId,
+        userName: contestant.userName,
+        action: 'UNBAN'
+      }).catch(() => {});
       setProctoringUpdateTick((prev) => prev + 1);
     }
   };
@@ -401,6 +521,53 @@ export const AdminContestMonitorPage = () => {
           </div>
         </div>
 
+        {/* LIVE SOLVES & CONTESTANT ACTIVITY TICKER */}
+        {submissions.length > 0 && (
+          <div className="bg-emerald-50/70 border border-emerald-200/80 rounded-2xl p-4 flex flex-col md:flex-row md:items-center justify-between gap-3 shadow-xs">
+            <div className="flex items-center gap-3">
+              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-ping shrink-0" />
+              <div>
+                <p className="text-xs font-bold text-emerald-950 uppercase tracking-wider flex items-center gap-2">
+                  <span>Live Contest Activity Feed</span>
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-emerald-200 text-emerald-800">
+                    Real-Time Telemetry
+                  </span>
+                </p>
+                <div className="flex flex-wrap items-center gap-2 mt-1.5">
+                  {submissions.slice(0, 3).map((sub) => {
+                    const isSolved = sub.submissionStatus === 'ACCEPTED';
+                    return (
+                      <span
+                        key={sub.id}
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium border ${
+                          isSolved
+                            ? 'bg-emerald-100/90 text-emerald-900 border-emerald-300 font-semibold'
+                            : 'bg-white text-slate-700 border-slate-200'
+                        }`}
+                      >
+                        <span>{isSolved ? '🎉' : '⚡'}</span>
+                        <strong className="text-slate-900">{sub.userName || 'Contestant'}</strong>
+                        <span>{isSolved ? 'solved' : 'attempted'}</span>
+                        <strong className="text-slate-800">{sub.problemTitle}</strong>
+                        <span className="text-[10px] text-slate-500 font-mono">
+                          ({sub.executionTimeMs != null ? `${sub.executionTimeMs}ms` : sub.programmingLanguage})
+                        </span>
+                      </span>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            <button
+              onClick={() => setActiveTab('SUBMISSIONS')}
+              className="text-xs font-bold text-[#0D684D] hover:underline self-end md:self-center shrink-0"
+            >
+              View All Submissions &rarr;
+            </button>
+          </div>
+        )}
+
         {/* NAVIGATION TABS */}
         <div className="flex items-center gap-2 border-b border-slate-200">
           {[
@@ -527,35 +694,37 @@ export const AdminContestMonitorPage = () => {
                         {/* Realistic Proctoring Stream Simulation with Live Telemetry */}
                         <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-black/60 pointer-events-none z-10"></div>
 
-                        {/* Video Canvas or Mirror View */}
-                        <div className="w-full h-full flex flex-col items-center justify-center p-4 bg-slate-900 relative">
-                          {/* Animated Webcam Presence Silhouette */}
-                          <div className={`w-20 h-20 rounded-full border-2 flex items-center justify-center mb-1 transition-all ${
-                            isBanned 
-                              ? 'border-rose-600 bg-rose-950/40' 
-                              : student.warningsCount > 0 
-                              ? 'border-amber-400 bg-amber-950/40' 
-                              : 'border-emerald-400 bg-emerald-950/40'
-                          }`}>
-                            <Users className={`w-10 h-10 ${
-                              isBanned ? 'text-rose-400' : student.warningsCount > 0 ? 'text-amber-300' : 'text-emerald-400'
-                            }`} />
-                          </div>
-
-                          <div className="text-center z-20 space-y-0.5">
-                            <p className="text-xs font-bold text-slate-200 tracking-wide font-mono">
-                              {student.userName}
-                            </p>
-                            <p className="text-[10px] text-slate-400 font-mono">
-                              FPS: 30 • 1080p WebRTC Feed
-                            </p>
-                          </div>
+                        {/* Real Live Webcam Frame or Offline Indicator */}
+                        <div className="w-full h-full flex flex-col items-center justify-center bg-slate-900 relative">
+                          {student.frameDataUrl && student.cameraActive && (Date.now() - (student.lastFrameAt || 0) < 15000) ? (
+                            <img
+                              src={student.frameDataUrl}
+                              alt={`Live webcam feed of ${student.userName}`}
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <div className="p-4 flex flex-col items-center justify-center">
+                              <div className={`w-16 h-16 rounded-full border-2 flex items-center justify-center mb-2 transition-all ${
+                                isBanned 
+                                  ? 'border-rose-600 bg-rose-950/40' 
+                                  : 'border-slate-700 bg-slate-800/60'
+                              }`}>
+                                <VideoOff className={`w-7 h-7 ${isBanned ? 'text-rose-400' : 'text-slate-400'}`} />
+                              </div>
+                              <p className="text-xs font-bold text-slate-200 tracking-wide font-mono">
+                                {student.userName}
+                              </p>
+                              <p className="text-[10px] text-slate-400 font-mono mt-0.5">
+                                Waiting for live webcam stream...
+                              </p>
+                            </div>
+                          )}
 
                           {/* Face tracking HUD box */}
-                          {!isBanned && (
-                            <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-32 h-32 border border-emerald-400/40 rounded-xl pointer-events-none flex flex-col justify-between p-1">
-                              <span className="text-[8px] font-mono text-emerald-400">FACE: 99.2%</span>
-                              <span className="text-[8px] font-mono text-emerald-400 self-end">EYES: FOCUSED</span>
+                          {!isBanned && student.frameDataUrl && student.cameraActive && (Date.now() - (student.lastFrameAt || 0) < 15000) && (
+                            <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-32 h-32 border border-emerald-400/40 rounded-xl pointer-events-none flex flex-col justify-between p-1 z-10">
+                              <span className="text-[8px] font-mono text-emerald-400 bg-black/40 px-1 rounded self-start">CAM LIVE</span>
+                              <span className="text-[8px] font-mono text-emerald-400 bg-black/40 px-1 rounded self-end">MONITORED</span>
                             </div>
                           )}
 
@@ -985,7 +1154,9 @@ export const AdminContestMonitorPage = () => {
                             {s.executionTimeMs} ms
                           </td>
                           <td className="py-4 px-4 text-right text-xs text-slate-400">
-                            {new Date(s.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+                            {(s.submittedAt || s.createdAt)
+                              ? new Date(s.submittedAt || s.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+                              : 'Just now'}
                           </td>
                           <td className="py-4 px-4 text-center">
                             <button
@@ -1157,94 +1328,118 @@ export const AdminContestMonitorPage = () => {
               </div>
 
               {/* Modal Video Window */}
-              <div className="relative aspect-video bg-black flex items-center justify-center overflow-hidden">
-                <div className="w-full h-full bg-slate-950 flex flex-col items-center justify-center relative p-6">
-                  {/* Silhouette */}
-                  <div className={`w-28 h-28 rounded-full border-2 flex items-center justify-center mb-3 ${
-                    selectedLiveStudent.isBanned 
-                      ? 'border-rose-500 bg-rose-950/40 text-rose-400' 
-                      : selectedLiveStudent.warningsCount > 0 
-                      ? 'border-amber-400 bg-amber-950/40 text-amber-300' 
-                      : 'border-emerald-400 bg-emerald-950/40 text-emerald-400'
-                  }`}>
-                    <Users className="w-14 h-14" />
+              {(() => {
+                const activeFeed = modalStudentFeed || liveFeedsMap[selectedLiveStudent.userId] || selectedLiveStudent;
+                const activeFrame = activeFeed?.frameDataUrl;
+                const isCameraStreaming = Boolean(activeFrame && activeFeed?.cameraActive && (Date.now() - (activeFeed?.lastFrameAt || 0) < 15000));
+                return (
+                  <div className="relative aspect-video bg-black flex items-center justify-center overflow-hidden">
+                    <div className="w-full h-full bg-slate-950 flex flex-col items-center justify-center relative">
+                      {isCameraStreaming ? (
+                        <img
+                          src={activeFrame}
+                          alt={`Live video of ${selectedLiveStudent.userName}`}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <div className="p-6 flex flex-col items-center justify-center text-center">
+                          <div className={`w-24 h-24 rounded-full border-2 flex items-center justify-center mb-3 ${
+                            selectedLiveStudent.isBanned 
+                              ? 'border-rose-500 bg-rose-950/40 text-rose-400' 
+                              : 'border-slate-700 bg-slate-900 text-slate-400'
+                          }`}>
+                            <VideoOff className="w-10 h-10" />
+                          </div>
+                          <p className="font-bold text-lg text-slate-100 font-mono">
+                            {selectedLiveStudent.userName}
+                          </p>
+                          <p className="text-xs text-slate-400 font-mono mt-1">
+                            Waiting for contestant webcam stream (contestant must be inside arena/problem page with camera enabled)
+                          </p>
+                        </div>
+                      )}
+
+                      {/* High-tech facial boundary */}
+                      <div className="absolute inset-6 border border-emerald-400/30 rounded-2xl pointer-events-none flex flex-col justify-between p-3">
+                        <div className="flex justify-between text-[10px] font-mono text-emerald-400">
+                          <span className="bg-black/50 px-1.5 py-0.5 rounded">{isCameraStreaming ? 'WEBCAM STREAM • ACTIVE' : 'STREAM • STANDBY'}</span>
+                          <span className="bg-black/50 px-1.5 py-0.5 rounded">PROCTORING GUARD: ACTIVE</span>
+                        </div>
+                        <div className="flex justify-between text-[10px] font-mono text-emerald-400">
+                          <span className="bg-black/50 px-1.5 py-0.5 rounded">CLIPBOARD TRAP: LOCKED</span>
+                          <span className="bg-black/50 px-1.5 py-0.5 rounded">{selectedLiveStudent.userName}</span>
+                        </div>
+                      </div>
+
+                      {selectedLiveStudent.isBanned && (
+                        <div className="absolute inset-0 bg-rose-950/90 backdrop-blur-xs flex flex-col items-center justify-center p-6 text-center space-y-2 z-30">
+                          <Ban className="w-12 h-12 text-rose-500 animate-pulse" />
+                          <h4 className="text-xl font-extrabold text-white">CONTESTANT DISQUALIFIED (1-MONTH BAN)</h4>
+                          <p className="text-xs text-rose-200 max-w-md">
+                            This contestant accumulated 5 security warnings and has been banned from contests until <strong>{selectedLiveStudent.formattedExpiry || '1 Month'}</strong>.
+                          </p>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* HUD Overlay */}
+                    <div className="absolute top-4 left-4 flex items-center gap-2 text-xs font-mono">
+                      <span className={`px-2.5 py-1 rounded bg-black/75 border flex items-center gap-1.5 ${
+                        isCameraStreaming ? 'text-emerald-400 border-emerald-500/30' : 'text-amber-300 border-amber-500/30'
+                      }`}>
+                        <span className={`w-2 h-2 rounded-full ${isCameraStreaming ? 'bg-emerald-400 animate-ping' : 'bg-amber-400'}`}></span>
+                        <span>{isCameraStreaming ? 'LIVE FEED • WEBCAM' : 'CONNECTING FEED'}</span>
+                      </span>
+                    </div>
                   </div>
-
-                  <p className="font-bold text-lg text-slate-100 font-mono">
-                    {selectedLiveStudent.userName}
-                  </p>
-                  <p className="text-xs text-slate-400 font-mono mt-1">
-                    Direct WebRTC Stream • Secure SSL Channel
-                  </p>
-
-                  {/* High-tech facial boundary */}
-                  <div className="absolute inset-8 border border-emerald-400/30 rounded-2xl pointer-events-none flex flex-col justify-between p-3">
-                    <div className="flex justify-between text-[10px] font-mono text-emerald-400">
-                      <span>ISO 800 • EV +0.3</span>
-                      <span>EYE TRACK: ACTIVE</span>
-                    </div>
-                    <div className="flex justify-between text-[10px] font-mono text-emerald-400">
-                      <span>CLIPBOARD TRAP: LOCKED</span>
-                      <span>AUDIO VU: -14dB</span>
-                    </div>
-                  </div>
-
-                  {selectedLiveStudent.isBanned && (
-                    <div className="absolute inset-0 bg-rose-950/90 backdrop-blur-xs flex flex-col items-center justify-center p-6 text-center space-y-2 z-30">
-                      <Ban className="w-12 h-12 text-rose-500 animate-pulse" />
-                      <h4 className="text-xl font-extrabold text-white">CONTESTANT DISQUALIFIED (1-MONTH BAN)</h4>
-                      <p className="text-xs text-rose-200 max-w-md">
-                        This contestant accumulated 5 security warnings and has been banned from contests until <strong>{selectedLiveStudent.formattedExpiry || '1 Month'}</strong>.
-                      </p>
-                    </div>
-                  )}
-                </div>
-
-                {/* HUD Overlay */}
-                <div className="absolute top-4 left-4 flex items-center gap-2 text-xs font-mono">
-                  <span className="px-2.5 py-1 rounded bg-black/75 text-emerald-400 border border-emerald-500/30 flex items-center gap-1.5">
-                    <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
-                    <span>LIVE FEED • 1080p</span>
-                  </span>
-                </div>
-              </div>
+                );
+              })()}
 
               {/* Modal Details & Action Controls */}
+              {(() => {
+                const liveStudent = contestantsMap.get(selectedLiveStudent.userId) || selectedLiveStudent;
+                const liveWarnings = modalStudentFeed?.warnings?.length >= (liveStudent.warnings?.length || 0)
+                  ? modalStudentFeed.warnings
+                  : (liveStudent.warnings || []);
+                const liveWarningsCount = Math.max(liveStudent.warningsCount || 0, modalStudentFeed?.warningsCount || 0, liveWarnings.length);
+                const liveBanned = Boolean(liveStudent.isBanned || modalStudentFeed?.banned || liveWarningsCount >= 5);
+
+                return (
               <div className="p-6 bg-slate-950 border-t border-slate-800 space-y-4">
                 <div className="grid grid-cols-3 gap-3 text-center">
                   <div className="p-3 rounded-xl bg-slate-900 border border-slate-800">
                     <p className="text-[10px] uppercase font-bold text-slate-400">Security Warnings</p>
                     <p className={`text-xl font-mono font-black ${
-                      selectedLiveStudent.isBanned ? 'text-rose-400' : selectedLiveStudent.warningsCount > 0 ? 'text-amber-400' : 'text-emerald-400'
+                      liveBanned ? 'text-rose-400' : liveWarningsCount > 0 ? 'text-amber-400' : 'text-emerald-400'
                     }`}>
-                      {selectedLiveStudent.warningsCount} / 5
+                      {liveWarningsCount} / 5
                     </p>
                   </div>
 
                   <div className="p-3 rounded-xl bg-slate-900 border border-slate-800">
                     <p className="text-[10px] uppercase font-bold text-slate-400">Problems Solved</p>
                     <p className="text-xl font-mono font-black text-white">
-                      {selectedLiveStudent.problemsSolved}
+                      {liveStudent.problemsSolved}
                     </p>
                   </div>
 
                   <div className="p-3 rounded-xl bg-slate-900 border border-slate-800">
                     <p className="text-[10px] uppercase font-bold text-slate-400">Contest Score</p>
                     <p className="text-xl font-mono font-black text-emerald-400">
-                      {selectedLiveStudent.score} pts
+                      {liveStudent.score} pts
                     </p>
                   </div>
                 </div>
 
                 {/* Full Violation Timeline */}
-                {selectedLiveStudent.warnings?.length > 0 && (
+                {liveWarnings.length > 0 && (
                   <div className="p-3.5 rounded-xl bg-slate-900 border border-slate-800 space-y-2">
                     <p className="text-xs font-bold text-slate-300 uppercase tracking-wider flex items-center justify-between">
                       <span>Recorded Anti-Cheat Violations</span>
                       <span className="text-rose-400 text-[10px]">Strict Audit Trail</span>
                     </p>
                     <div className="max-h-28 overflow-y-auto space-y-1.5 font-mono text-xs text-slate-300 divide-y divide-slate-800">
-                      {selectedLiveStudent.warnings.map((w, idx) => (
+                      {liveWarnings.map((w, idx) => (
                         <div key={idx} className="pt-1.5 first:pt-0 flex items-start justify-between gap-2">
                           <span className="text-slate-400 text-[11px]">{w.reason}</span>
                           <span className="text-rose-400 text-[10px] shrink-0 font-bold">[{w.time || 'Alert'}]</span>
@@ -1256,15 +1451,15 @@ export const AdminContestMonitorPage = () => {
 
                 {/* Modal Footer Controls */}
                 <div className="flex items-center justify-end gap-3 pt-2">
-                  {!selectedLiveStudent.isBanned ? (
+                  {!liveBanned ? (
                     <>
                       <button
                         onClick={() => {
-                          handleIssueWarning(selectedLiveStudent);
+                          handleIssueWarning(liveStudent);
                           setSelectedLiveStudent(prev => ({
                             ...prev,
-                            warningsCount: (prev.warningsCount || 0) + 1,
-                            isBanned: (prev.warningsCount || 0) + 1 >= 5
+                            warningsCount: liveWarningsCount + 1,
+                            isBanned: liveWarningsCount + 1 >= 5
                           }));
                         }}
                         className="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold text-xs flex items-center gap-1.5 transition-all shadow-md"
@@ -1275,7 +1470,7 @@ export const AdminContestMonitorPage = () => {
 
                       <button
                         onClick={() => {
-                          handleBanContestant(selectedLiveStudent);
+                          handleBanContestant(liveStudent);
                           setSelectedLiveStudent(prev => ({ ...prev, isBanned: true }));
                         }}
                         className="px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs flex items-center gap-1.5 transition-all shadow-md"
@@ -1287,7 +1482,7 @@ export const AdminContestMonitorPage = () => {
                   ) : (
                     <button
                       onClick={() => {
-                        handleUnbanContestant(selectedLiveStudent);
+                        handleUnbanContestant(liveStudent);
                         setSelectedLiveStudent(prev => ({ ...prev, isBanned: false, warningsCount: 0 }));
                       }}
                       className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center gap-1.5 transition-all shadow-md"
@@ -1305,6 +1500,8 @@ export const AdminContestMonitorPage = () => {
                   </button>
                 </div>
               </div>
+                );
+              })()}
             </div>
           </div>,
           document.body

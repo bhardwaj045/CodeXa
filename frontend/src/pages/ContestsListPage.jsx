@@ -238,11 +238,18 @@ export const ContestsListPage = () => {
           <div className="grid grid-cols-1 gap-6">
             {filteredContests.map((contest) => {
               const { isUpcoming, isLive, isFinished } = getContestTimingState(contest);
+              const targetContestUrl = isAdmin
+                ? `/admin/contests/${contest.id}/monitor`
+                : (!isAdmin && contest.isFinishedByUser)
+                ? `/contests/${contest.id}?tab=results`
+                : (!isAdmin && isLive && contest.isRegistered && !contest.isFinishedByUser)
+                ? `/contests/${contest.id}?start=1`
+                : `/contests/${contest.id}`;
 
               return (
                 <div
                   key={contest.id}
-                  onClick={() => navigate(isAdmin ? `/admin/contests/${contest.id}/monitor` : `/contests/${contest.id}`)}
+                  onClick={() => navigate(targetContestUrl)}
                   className={`bg-white rounded-2xl p-6 sm:p-8 border transition-all cursor-pointer group hover:shadow-lg ${
                     isLive
                       ? 'border-emerald-300 ring-2 ring-emerald-500/10 hover:border-emerald-500'
@@ -288,6 +295,12 @@ export const ContestsListPage = () => {
                           <div className="flex items-center gap-1.5 font-semibold text-emerald-600">
                             <CheckCircle className="w-4 h-4" />
                             <span>Registered</span>
+                          </div>
+                        )}
+                        {!isAdmin && contest.isFinishedByUser && (
+                          <div className="flex items-center gap-1.5 font-bold text-[#0D684D] bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200">
+                            <Trophy className="w-3.5 h-3.5" />
+                            <span>Contest Submitted</span>
                           </div>
                         )}
                       </div>
@@ -344,9 +357,12 @@ export const ContestsListPage = () => {
                             )}
 
                             <Link
-                              to={isAdmin ? `/admin/contests/${contest.id}/monitor` : `/contests/${contest.id}`}
+                              to={targetContestUrl}
+                              onClick={(e) => e.stopPropagation()}
                               className={`w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold transition-all ${
-                                isLive
+                                !isAdmin && contest.isFinishedByUser
+                                  ? 'bg-[#0D684D] hover:bg-[#0A543E] text-white shadow-md hover:scale-[1.02]'
+                                  : isLive
                                   ? 'bg-rose-600 hover:bg-rose-700 text-white shadow-md hover:scale-[1.02]'
                                   : isAdmin && !isFinished
                                   ? 'bg-[#0D684D] hover:bg-[#0A543E] text-white shadow-md hover:scale-[1.02]'
@@ -358,8 +374,10 @@ export const ContestsListPage = () => {
                               <span>
                                 {isAdmin 
                                   ? (isLive ? 'Live Video Monitor' : isFinished ? 'View Results' : 'Waiting Room') 
+                                  : contest.isFinishedByUser
+                                  ? 'View Results'
                                   : isLive 
-                                  ? (contest.isRegistered ? 'Enter Arena (Live)' : 'View Standings') 
+                                  ? (contest.isRegistered ? 'Start Contest' : 'View Standings') 
                                   : isUpcoming 
                                   ? 'Waiting Room' 
                                   : 'View Results'}

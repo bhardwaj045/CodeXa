@@ -27,6 +27,43 @@ export const SubmissionsPage = () => {
     }
   };
 
+  // Extracts ONLY the runtime code that user wrote/saw in the editor (strips injected imports & driver main function)
+  const getCleanUserCode = (rawCode) => {
+    if (!rawCode) return '';
+    let clean = rawCode;
+
+    // 1. Remove driver code at bottom
+    const javaMainIdx = clean.search(/\bclass\s+Main\s*\{[\s\S]*public\s+static\s+void\s+main/);
+    if (javaMainIdx !== -1) {
+      clean = clean.substring(0, javaMainIdx);
+    } else {
+      const psvmIdx = clean.search(/\bpublic\s+static\s+void\s+main\s*\(/);
+      if (psvmIdx !== -1) {
+        const classMain = clean.lastIndexOf('class Main', psvmIdx);
+        if (classMain !== -1) {
+          clean = clean.substring(0, classMain);
+        }
+      }
+    }
+
+    const pyMainIdx = clean.search(/if\s+__name__\s*==\s*['"]__main__['"]:/);
+    if (pyMainIdx !== -1) {
+      clean = clean.substring(0, pyMainIdx);
+    }
+
+    const cppMainIdx = clean.search(/\bint\s+main\s*\([^)]*\)\s*\{/);
+    if (cppMainIdx !== -1) {
+      clean = clean.substring(0, cppMainIdx);
+    }
+
+    // 2. Remove leading injected imports/headers
+    clean = clean.replace(/^(?:\s*import\s+[^;]+;\s*)+/g, '');
+    clean = clean.replace(/^(?:\s*(?:import\s+\w+|from\s+\w+\s+import\s+[^;\n]+)\s*)+/g, '');
+    clean = clean.replace(/^(?:\s*#include\s*<[^>]+>\s*|\s*using\s+namespace\s+\w+;\s*)+/g, '');
+
+    return clean.trim();
+  };
+
   const copyCode = (code) => {
     if (!code) return;
     navigator.clipboard.writeText(code);
@@ -81,7 +118,7 @@ export const SubmissionsPage = () => {
               <table className="w-full text-left border-collapse text-sm">
                 <thead>
                   <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-500 uppercase tracking-wider">
-                    <th className="py-4 px-6">ID</th>
+                    <th className="py-4 px-6">Problem #</th>
                     <th className="py-4 px-6">Problem Title</th>
                     <th className="py-4 px-6">Language</th>
                     <th className="py-4 px-6">Status</th>
@@ -94,15 +131,15 @@ export const SubmissionsPage = () => {
                 <tbody className="divide-y divide-slate-200">
                   {submissions.map((sub) => (
                     <tr key={sub.id} className="hover:bg-slate-50/80 transition-colors">
-                      <td className="py-4 px-6 font-mono text-xs text-slate-400">
-                        #{sub.id}
+                      <td className="py-4 px-6 font-mono text-xs font-bold text-[#0D684D]">
+                        #{sub.problemNumber || sub.problemId || sub.id}
                       </td>
                       <td className="py-4 px-6 font-semibold text-slate-900">
                         <Link
                           to={`/problems/${sub.problemId}`}
                           className="hover:text-[#0D684D] transition-colors"
                         >
-                          {sub.problemTitle || `Problem #${sub.problemId}`}
+                          {sub.problemTitle || `Problem #${sub.problemNumber || sub.problemId}`}
                         </Link>
                       </td>
                       <td className="py-4 px-6">
@@ -149,13 +186,13 @@ export const SubmissionsPage = () => {
               <div className="flex items-center justify-between border-b border-slate-100 pb-3">
                 <div className="flex items-center gap-3">
                   <h3 className="text-base font-bold text-slate-900">
-                    Submission #{selectedSubmission.id} • {selectedSubmission.problemTitle || `Problem #${selectedSubmission.problemId}`}
+                    Submission for Problem #{selectedSubmission.problemNumber || selectedSubmission.problemId || selectedSubmission.id} • {selectedSubmission.problemTitle || `Problem #${selectedSubmission.problemNumber || selectedSubmission.problemId}`}
                   </h3>
                   <StatusBadge status={selectedSubmission.submissionStatus || selectedSubmission.status} />
                 </div>
                 <div className="flex items-center gap-2">
                   <button
-                    onClick={() => copyCode(selectedSubmission.sourceCode || '')}
+                    onClick={() => copyCode(getCleanUserCode(selectedSubmission.sourceCode || ''))}
                     className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
                   >
                     {copiedCode ? (
@@ -182,7 +219,7 @@ export const SubmissionsPage = () => {
               {/* Code viewer */}
               <div className="relative">
                 <pre className="p-4 bg-slate-900 text-slate-200 rounded-xl overflow-x-auto font-mono text-xs max-h-96 leading-relaxed">
-                  {selectedSubmission.sourceCode || '// No source code recorded'}
+                  {getCleanUserCode(selectedSubmission.sourceCode || '') || '// No source code recorded'}
                 </pre>
               </div>
 

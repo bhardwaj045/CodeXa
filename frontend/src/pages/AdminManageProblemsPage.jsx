@@ -65,7 +65,7 @@ export const AdminManageProblemsPage = () => {
                 <div className="grid grid-cols-12 items-start">
                   <div className="col-span-8 pr-4">
                     <p className="font-bold text-slate-900 text-sm">
-                      {idx + 1}. {p.title}
+                      {p.displayNumber || idx + 1}. {p.title}
                     </p>
                     <p className="text-slate-500 text-xs mt-1 leading-relaxed">
                       {p.description}

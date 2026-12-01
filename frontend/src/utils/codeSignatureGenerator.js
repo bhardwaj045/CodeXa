@@ -46,9 +46,20 @@ export function generateSlug(title) {
 }
 
 /**
+ * Resolve custom type placeholder vs actual custom type name
+ */
+function resolveType(type, customType) {
+  if (type === 'custom') {
+    return (customType && customType.trim()) ? customType.trim() : '__CUSTOM__';
+  }
+  return type || 'int';
+}
+
+/**
  * Type mapper for Java
  */
 function toJavaType(type) {
+  if (type === '__CUSTOM__') return 'Object';
   switch (type) {
     case 'int': return 'int';
     case 'long': return 'long';
@@ -67,7 +78,7 @@ function toJavaType(type) {
     case 'TreeNode': return 'TreeNode';
     case 'ListNode': return 'ListNode';
     case 'void': return 'void';
-    default: return type || 'void';
+    default: return type || 'Object';
   }
 }
 
@@ -75,6 +86,7 @@ function toJavaType(type) {
  * Type mapper for Python (with typing annotations)
  */
 function toPythonType(type) {
+  if (type === '__CUSTOM__') return 'Any';
   switch (type) {
     case 'int': return 'int';
     case 'long': return 'int';
@@ -101,6 +113,7 @@ function toPythonType(type) {
  * Type mapper for C++
  */
 function toCppType(type, isParam = false) {
+  if (type === '__CUSTOM__') return 'auto';
   switch (type) {
     case 'int': return 'int';
     case 'long': return 'long long';
@@ -119,7 +132,7 @@ function toCppType(type, isParam = false) {
     case 'TreeNode': return 'TreeNode*';
     case 'ListNode': return 'ListNode*';
     case 'void': return 'void';
-    default: return type || 'void';
+    default: return type || 'auto';
   }
 }
 
@@ -127,6 +140,7 @@ function toCppType(type, isParam = false) {
  * Type mapper for C
  */
 function toCType(type) {
+  if (type === '__CUSTOM__') return 'void*';
   switch (type) {
     case 'int': return 'int';
     case 'long': return 'long long';
@@ -145,7 +159,7 @@ function toCType(type) {
     case 'TreeNode': return 'struct TreeNode*';
     case 'ListNode': return 'struct ListNode*';
     case 'void': return 'void';
-    default: return type || 'void';
+    default: return type || 'void*';
   }
 }
 
@@ -153,6 +167,7 @@ function toCType(type) {
  * JSDoc Type mapper for JavaScript
  */
 function toJsDocType(type) {
+  if (type === '__CUSTOM__') return 'any';
   switch (type) {
     case 'int':
     case 'long':
@@ -178,18 +193,19 @@ function toJsDocType(type) {
 /**
  * Generate starter template for Java
  */
-export function generateJavaTemplate(fnName, returnType, parameters = []) {
-  const javaReturn = toJavaType(returnType);
+export function generateJavaTemplate(fnName, returnType, parameters = [], customReturnType = '') {
+  const effectiveRet = resolveType(returnType, customReturnType);
+  const javaReturn = toJavaType(effectiveRet);
   const javaParams = parameters
     .filter(p => p.name)
-    .map(p => `${toJavaType(p.type)} ${p.name}`)
+    .map(p => `${toJavaType(resolveType(p.type, p.customType))} ${p.name}`)
     .join(', ');
 
   let defaultReturn = '';
   if (javaReturn !== 'void') {
     if (javaReturn === 'boolean') defaultReturn = '        return false;\n';
     else if (javaReturn === 'int' || javaReturn === 'long') defaultReturn = '        return 0;\n';
-    else if (javaReturn === 'double') defaultReturn = '        return 0.0;\n';
+    else if (javaReturn === 'double' || javaReturn === 'float') defaultReturn = '        return 0.0;\n';
     else if (javaReturn === 'String') defaultReturn = '        return "";\n';
     else if (javaReturn.endsWith('[]')) defaultReturn = `        return new ${javaReturn.replace('[]', '[0]')};\n`;
     else defaultReturn = '        return null;\n';
@@ -204,12 +220,13 @@ ${defaultReturn}    }
 /**
  * Generate starter template for Python
  */
-export function generatePythonTemplate(fnName, returnType, parameters = []) {
-  const pyReturn = toPythonType(returnType);
+export function generatePythonTemplate(fnName, returnType, parameters = [], customReturnType = '') {
+  const effectiveRet = resolveType(returnType, customReturnType);
+  const pyReturn = toPythonType(effectiveRet);
   const pyParamsList = ['self'];
   parameters.forEach(p => {
     if (p.name) {
-      pyParamsList.push(`${p.name}: ${toPythonType(p.type)}`);
+      pyParamsList.push(`${p.name}: ${toPythonType(resolveType(p.type, p.customType))}`);
     }
   });
   const pyParams = pyParamsList.join(', ');
@@ -223,21 +240,23 @@ export function generatePythonTemplate(fnName, returnType, parameters = []) {
 /**
  * Generate starter template for C++
  */
-export function generateCppTemplate(fnName, returnType, parameters = []) {
-  const cppReturn = toCppType(returnType, false);
+export function generateCppTemplate(fnName, returnType, parameters = [], customReturnType = '') {
+  const effectiveRet = resolveType(returnType, customReturnType);
+  const cppReturn = toCppType(effectiveRet, false);
   const cppParams = parameters
     .filter(p => p.name)
-    .map(p => `${toCppType(p.type, true)} ${p.name}`)
+    .map(p => `${toCppType(resolveType(p.type, p.customType), true)} ${p.name}`)
     .join(', ');
 
   let defaultReturn = '';
   if (cppReturn !== 'void') {
     if (cppReturn === 'bool') defaultReturn = '        return false;\n';
     else if (cppReturn === 'int' || cppReturn === 'long long') defaultReturn = '        return 0;\n';
-    else if (cppReturn === 'double') defaultReturn = '        return 0.0;\n';
+    else if (cppReturn === 'double' || cppReturn === 'float') defaultReturn = '        return 0.0;\n';
     else if (cppReturn === 'string') defaultReturn = '        return "";\n';
     else if (cppReturn.startsWith('vector')) defaultReturn = '        return {};\n';
-    else defaultReturn = '        return nullptr;\n';
+    else if (cppReturn.endsWith('*')) defaultReturn = '        return nullptr;\n';
+    else defaultReturn = '        return {};\n';
   }
 
   return `class Solution {
@@ -250,18 +269,20 @@ ${defaultReturn}    }
 /**
  * Generate starter template for C
  */
-export function generateCTemplate(fnName, returnType, parameters = []) {
-  const cReturn = toCType(returnType);
+export function generateCTemplate(fnName, returnType, parameters = [], customReturnType = '') {
+  const effectiveRet = resolveType(returnType, customReturnType);
+  const cReturn = toCType(effectiveRet);
   const cParamsList = [];
 
   parameters.forEach(p => {
     if (p.name) {
-      const type = toCType(p.type);
+      const effectiveParamType = resolveType(p.type, p.customType);
+      const type = toCType(effectiveParamType);
       cParamsList.push(`${type} ${p.name}`);
       // In C, arrays commonly require size companions
-      if (p.type.endsWith('[]') && !p.type.endsWith('[][]')) {
+      if (effectiveParamType.endsWith('[]') && !effectiveParamType.endsWith('[][]')) {
         cParamsList.push(`int ${p.name}Size`);
-      } else if (p.type.endsWith('[][]')) {
+      } else if (effectiveParamType.endsWith('[][]')) {
         cParamsList.push(`int ${p.name}Size`);
         cParamsList.push(`int* ${p.name}ColSize`);
       }
@@ -269,12 +290,12 @@ export function generateCTemplate(fnName, returnType, parameters = []) {
   });
 
   // Array return in C needs returnSize
-  if (returnType.endsWith('[]')) {
+  if (effectiveRet.endsWith('[]')) {
     cParamsList.push('int* returnSize');
   }
 
   const cParams = cParamsList.join(', ');
-  const headerNotice = returnType.endsWith('[]') 
+  const headerNotice = effectiveRet.endsWith('[]') 
     ? `/**\n * Note: The returned array must be malloced, assume caller calls free().\n */\n` 
     : '';
 
@@ -286,11 +307,12 @@ export function generateCTemplate(fnName, returnType, parameters = []) {
 /**
  * Generate starter template for JavaScript
  */
-export function generateJsTemplate(fnName, returnType, parameters = []) {
-  const jsReturn = toJsDocType(returnType);
+export function generateJsTemplate(fnName, returnType, parameters = [], customReturnType = '') {
+  const effectiveRet = resolveType(returnType, customReturnType);
+  const jsReturn = toJsDocType(effectiveRet);
   const jsDocParams = parameters
     .filter(p => p.name)
-    .map(p => ` * @param {${toJsDocType(p.type)}} ${p.name}`)
+    .map(p => ` * @param {${toJsDocType(resolveType(p.type, p.customType))}} ${p.name}`)
     .join('\n');
   const jsParams = parameters
     .filter(p => p.name)
@@ -307,15 +329,15 @@ export function generateJsTemplate(fnName, returnType, parameters = []) {
 /**
  * Generate all 5 language starter code templates in a single map
  */
-export function generateAllTemplates({ functionName, returnType, parameters = [] }) {
+export function generateAllTemplates({ functionName, returnType, customReturnType = '', parameters = [] }) {
   const fn = (functionName || 'solve').trim();
   const ret = returnType || 'int';
 
   return {
-    JAVA: generateJavaTemplate(fn, ret, parameters),
-    CPP: generateCppTemplate(fn, ret, parameters),
-    C: generateCTemplate(fn, ret, parameters),
-    PYTHON: generatePythonTemplate(fn, ret, parameters),
-    JAVASCRIPT: generateJsTemplate(fn, ret, parameters)
+    JAVA: generateJavaTemplate(fn, ret, parameters, customReturnType),
+    CPP: generateCppTemplate(fn, ret, parameters, customReturnType),
+    C: generateCTemplate(fn, ret, parameters, customReturnType),
+    PYTHON: generatePythonTemplate(fn, ret, parameters, customReturnType),
+    JAVASCRIPT: generateJsTemplate(fn, ret, parameters, customReturnType)
   };
 }

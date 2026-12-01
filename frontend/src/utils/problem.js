@@ -84,37 +84,74 @@ var twoSum = function(nums, target) {
       JAVA: `class Main {
     public static void main(String[] args) {
         Scanner sc = new Scanner(System.in);
-        if (!sc.hasNextLine()) return;
-        String[] parts = sc.nextLine().trim().split("\\s+");
-        int[] nums = new int[parts.length];
-        for (int i = 0; i < parts.length; i++) nums[i] = Integer.parseInt(parts[i]);
-        int target = sc.nextInt();
+        StringBuilder sb = new StringBuilder();
+        while (sc.hasNextLine()) sb.append(sc.nextLine()).append(' ');
+        String raw = sb.toString();
+        List<Integer> list = new ArrayList<>();
+        StringBuilder cur = new StringBuilder();
+        for (int i = 0; i < raw.length(); i++) {
+            char c = raw.charAt(i);
+            if (Character.isDigit(c) || (c == '-' && i + 1 < raw.length() && Character.isDigit(raw.charAt(i + 1)))) {
+                cur.append(c);
+            } else if (cur.length() > 0) {
+                list.add(Integer.parseInt(cur.toString()));
+                cur.setLength(0);
+            }
+        }
+        if (cur.length() > 0) list.add(Integer.parseInt(cur.toString()));
+        if (list.size() < 2) return;
+        int target = list.remove(list.size() - 1);
+        int[] nums = new int[list.size()];
+        for (int i = 0; i < list.size(); i++) nums[i] = list.get(i);
         int[] ans = new Solution().twoSum(nums, target);
         System.out.println(ans[0] + " " + ans[1]);
     }
 }`,
       PYTHON: `if __name__ == '__main__':
-    lines = sys.stdin.read().strip().split('\n')
-    if len(lines) >= 2:
-        nums = list(map(int, lines[0].split()))
-        target = int(lines[1])
-        ans = Solution().twoSum(nums, target)
-        print(f"{ans[0]} {ans[1]}")`,
+    data = sys.stdin.read().strip()
+    if data:
+        import re
+        nums = [int(x) for x in re.findall(r'-?\d+', data)]
+        if len(nums) >= 2:
+            target = nums.pop()
+            ans = Solution().twoSum(nums, target)
+            print(f"{ans[0]} {ans[1]}")`,
       CPP: `int main() {
-    string line;
-    if (getline(cin, line)) {
-        stringstream ss(line);
-        vector<int> nums;
-        int val;
-        while (ss >> val) nums.push_back(val);
-        int target;
-        if (cin >> target) {
-            Solution sol;
-            vector<int> ans = sol.twoSum(nums, target);
-            cout << ans[0] << " " << ans[1] << endl;
+    string raw, line;
+    while (getline(cin, line)) raw += " " + line;
+    vector<int> allNums;
+    string cur = "";
+    for (size_t i = 0; i < raw.size(); i++) {
+        char c = raw[i];
+        if (isdigit(c) || (c == '-' && i + 1 < raw.size() && isdigit(raw[i + 1]))) {
+            cur += c;
+        } else if (!cur.empty()) {
+            allNums.push_back(stoi(cur));
+            cur.clear();
         }
     }
+    if (!cur.empty()) allNums.push_back(stoi(cur));
+    if (allNums.size() >= 2) {
+        int target = allNums.back();
+        allNums.pop_back();
+        vector<int> ans = Solution().twoSum(allNums, target);
+        cout << ans[0] << " " << ans[1] << endl;
+    }
     return 0;
+}`,
+      JAVASCRIPT: `const fs = require('fs');
+const input = fs.readFileSync(0, 'utf-8').trim();
+if (input) {
+  const matches = input.match(/-?\\d+/g);
+  if (matches && matches.length >= 2) {
+    const target = parseInt(matches.pop(), 10);
+    const nums = matches.map(Number);
+    const fn = typeof twoSum === 'function' ? twoSum : (typeof Solution !== 'undefined' ? new Solution().twoSum : null);
+    if (fn) {
+      const res = fn(nums, target);
+      if (res && res.length >= 2) console.log(res[0] + " " + res[1]);
+    }
+  }
 }`
     },
     solutions: [
@@ -204,10 +241,23 @@ var reverseArray = function(arr) {
       JAVA: `class Main {
     public static void main(String[] args) {
         Scanner sc = new Scanner(System.in);
-        if (!sc.hasNextLine()) return;
-        String[] parts = sc.nextLine().trim().split("\\s+");
-        int[] arr = new int[parts.length];
-        for (int i = 0; i < parts.length; i++) arr[i] = Integer.parseInt(parts[i]);
+        StringBuilder sb = new StringBuilder();
+        while (sc.hasNextLine()) sb.append(sc.nextLine()).append(' ');
+        String raw = sb.toString();
+        List<Integer> list = new ArrayList<>();
+        StringBuilder cur = new StringBuilder();
+        for (int i = 0; i < raw.length(); i++) {
+            char c = raw.charAt(i);
+            if (Character.isDigit(c) || (c == '-' && i + 1 < raw.length() && Character.isDigit(raw.charAt(i + 1)))) {
+                cur.append(c);
+            } else if (cur.length() > 0) {
+                list.add(Integer.parseInt(cur.toString()));
+                cur.setLength(0);
+            }
+        }
+        if (cur.length() > 0) list.add(Integer.parseInt(cur.toString()));
+        int[] arr = new int[list.size()];
+        for (int i = 0; i < list.size(); i++) arr[i] = list.get(i);
         new Solution().reverseArray(arr);
         for (int i = 0; i < arr.length; i++) {
             System.out.print(arr[i] + (i == arr.length - 1 ? "" : " "));
@@ -218,23 +268,44 @@ var reverseArray = function(arr) {
       PYTHON: `if __name__ == '__main__':
     data = sys.stdin.read().strip()
     if data:
-        arr = list(map(int, data.split()))
+        import re
+        arr = [int(x) for x in re.findall(r'-?\d+', data)]
         Solution().reverseArray(arr)
         print(" ".join(map(str, arr)))`,
       CPP: `int main() {
-    string line;
-    if (getline(cin, line)) {
-        stringstream ss(line);
-        vector<int> arr;
-        int val;
-        while (ss >> val) arr.push_back(val);
-        Solution().reverseArray(arr);
-        for (int i = 0; i < arr.size(); i++) {
-            cout << arr[i] << (i + 1 == arr.size() ? "" : " ");
+    string raw, line;
+    while (getline(cin, line)) raw += " " + line;
+    vector<int> arr;
+    string cur = "";
+    for (size_t i = 0; i < raw.size(); i++) {
+        char c = raw[i];
+        if (isdigit(c) || (c == '-' && i + 1 < raw.size() && isdigit(raw[i + 1]))) {
+            cur += c;
+        } else if (!cur.empty()) {
+            arr.push_back(stoi(cur));
+            cur.clear();
         }
-        cout << endl;
     }
+    if (!cur.empty()) arr.push_back(stoi(cur));
+    Solution().reverseArray(arr);
+    for (size_t i = 0; i < arr.size(); i++) {
+        cout << arr[i] << (i + 1 == arr.size() ? "" : " ");
+    }
+    cout << endl;
     return 0;
+}`,
+      JAVASCRIPT: `const fs = require('fs');
+const input = fs.readFileSync(0, 'utf-8').trim();
+if (input) {
+  const matches = input.match(/-?\\d+/g);
+  if (matches) {
+    const arr = matches.map(Number);
+    const fn = typeof reverseArray === 'function' ? reverseArray : (typeof Solution !== 'undefined' ? new Solution().reverseArray : null);
+    if (fn) {
+      fn(arr);
+      console.log(arr.join(' '));
+    }
+  }
 }`
     },
     solutions: [
@@ -312,19 +383,67 @@ var reverseString = function(str) {
     },
     driverCode: {
       JAVA: `class Main {
-    public static void main(String[] args) {
+    public static void main(String[] args) throws Exception {
         Scanner sc = new Scanner(System.in);
-        if (!sc.hasNextLine()) return;
-        String str = sc.nextLine();
-        System.out.println(new Solution().reverseString(str));
+        StringBuilder sb = new StringBuilder();
+        while (sc.hasNextLine()) sb.append(sc.nextLine()).append(' ');
+        String raw = sb.toString().trim();
+        if (raw.isEmpty()) return;
+        int eq = raw.indexOf('=');
+        if (eq != -1) raw = raw.substring(eq + 1).trim();
+        
+        StringBuilder letters = new StringBuilder();
+        boolean hasFormatting = raw.indexOf('[') != -1 || raw.indexOf(34) != -1 || raw.indexOf(39) != -1;
+        if (hasFormatting) {
+            for (int i = 0; i < raw.length(); i++) {
+                char c = raw.charAt(i);
+                if (c != '[' && c != ']' && c != 34 && c != 39 && c != ',' && !Character.isWhitespace(c)) {
+                    letters.append(c);
+                }
+            }
+        } else {
+            letters.append(raw);
+        }
+        String inputStr = letters.toString();
+        
+        Solution sol = new Solution();
+        try {
+            java.lang.reflect.Method m = sol.getClass().getMethod("reverseString", String.class);
+            Object res = m.invoke(sol, inputStr);
+            if (res != null) System.out.println(res);
+            return;
+        } catch (NoSuchMethodException ignored) {}
+
+        try {
+            java.lang.reflect.Method m = sol.getClass().getMethod("reverseString", char[].class);
+            char[] chars = inputStr.toCharArray();
+            Object res = m.invoke(sol, (Object) chars);
+            if (m.getReturnType() == void.class) {
+                System.out.println(new String(chars));
+            } else if (res != null) {
+                System.out.println(res);
+            }
+            return;
+        } catch (NoSuchMethodException ignored) {}
     }
 }`,
       PYTHON: `if __name__ == '__main__':
-    s = sys.stdin.read().rstrip('\r\n')
-    print(Solution().reverseString(s))`,
+    data = sys.stdin.read().strip()
+    import re
+    data = re.sub(r'^[a-zA-Z_]\w*\s*=\s*', '', data)
+    if (data.startswith('"') and data.endswith('"')) or (data.startswith("'") and data.endswith("'")):
+        data = data[1:-1]
+    elif data.startswith('[') and data.endswith(']'):
+        data = "".join(re.findall(r'[a-zA-Z0-9]', data))
+    print(Solution().reverseString(data))`,
       CPP: `int main() {
     string s;
     if (getline(cin, s)) {
+        size_t eq = s.find('=');
+        if (eq != string::npos) s = s.substr(eq + 1);
+        size_t first = s.find_first_not_of(" \t\r\n\"'");
+        size_t last = s.find_last_not_of(" \t\r\n\"'");
+        if (first != string::npos && last != string::npos) s = s.substr(first, last - first + 1);
         cout << Solution().reverseString(s) << endl;
     }
     return 0;
@@ -414,19 +533,44 @@ var isPalindrome = function(x) {
       JAVA: `class Main {
     public static void main(String[] args) {
         Scanner sc = new Scanner(System.in);
-        if (sc.hasNextInt()) {
-            System.out.println(new Solution().isPalindrome(sc.nextInt()) ? "true" : "false");
+        StringBuilder sb = new StringBuilder();
+        while (sc.hasNextLine()) sb.append(sc.nextLine()).append(' ');
+        String raw = sb.toString();
+        StringBuilder cur = new StringBuilder();
+        for (int i = 0; i < raw.length(); i++) {
+            char c = raw.charAt(i);
+            if (Character.isDigit(c) || (c == '-' && i + 1 < raw.length() && Character.isDigit(raw.charAt(i + 1)))) {
+                cur.append(c);
+            } else if (cur.length() > 0) {
+                break;
+            }
+        }
+        if (cur.length() > 0) {
+            int x = Integer.parseInt(cur.toString());
+            System.out.println(new Solution().isPalindrome(x) ? "true" : "false");
         }
     }
 }`,
       PYTHON: `if __name__ == '__main__':
     data = sys.stdin.read().strip()
-    if data:
-        print("true" if Solution().isPalindrome(int(data)) else "false")`,
+    import re
+    m = re.search(r'-?\d+', data)
+    if m:
+        print("true" if Solution().isPalindrome(int(m.group())) else "false")`,
       CPP: `int main() {
-    int x;
-    if (cin >> x) {
-        cout << (Solution().isPalindrome(x) ? "true" : "false") << endl;
+    string raw, line;
+    while (getline(cin, line)) raw += " " + line;
+    string cur = "";
+    for (size_t i = 0; i < raw.size(); i++) {
+        char c = raw[i];
+        if (isdigit(c) || (c == '-' && i + 1 < raw.size() && isdigit(raw[i + 1]))) {
+            cur += c;
+        } else if (!cur.empty()) {
+            break;
+        }
+    }
+    if (!cur.empty()) {
+        cout << (Solution().isPalindrome(stoi(cur)) ? "true" : "false") << endl;
     }
     return 0;
 }`
@@ -516,27 +660,50 @@ var maxSubArray = function(nums) {
       JAVA: `class Main {
     public static void main(String[] args) {
         Scanner sc = new Scanner(System.in);
-        if (!sc.hasNextLine()) return;
-        String[] parts = sc.nextLine().trim().split("\\s+");
-        int[] nums = new int[parts.length];
-        for (int i = 0; i < parts.length; i++) nums[i] = Integer.parseInt(parts[i]);
+        StringBuilder sb = new StringBuilder();
+        while (sc.hasNextLine()) sb.append(sc.nextLine()).append(' ');
+        String raw = sb.toString();
+        List<Integer> list = new ArrayList<>();
+        StringBuilder cur = new StringBuilder();
+        for (int i = 0; i < raw.length(); i++) {
+            char c = raw.charAt(i);
+            if (Character.isDigit(c) || (c == '-' && i + 1 < raw.length() && Character.isDigit(raw.charAt(i + 1)))) {
+                cur.append(c);
+            } else if (cur.length() > 0) {
+                list.add(Integer.parseInt(cur.toString()));
+                cur.setLength(0);
+            }
+        }
+        if (cur.length() > 0) list.add(Integer.parseInt(cur.toString()));
+        if (list.isEmpty()) return;
+        int[] nums = new int[list.size()];
+        for (int i = 0; i < list.size(); i++) nums[i] = list.get(i);
         System.out.println(new Solution().maxSubArray(nums));
     }
 }`,
       PYTHON: `if __name__ == '__main__':
     data = sys.stdin.read().strip()
     if data:
-        nums = list(map(int, data.split()))
-        print(Solution().maxSubArray(nums))`,
+        import re
+        nums = [int(x) for x in re.findall(r'-?\d+', data)]
+        if nums:
+            print(Solution().maxSubArray(nums))`,
       CPP: `int main() {
-    string line;
-    if (getline(cin, line)) {
-        stringstream ss(line);
-        vector<int> nums;
-        int val;
-        while (ss >> val) nums.push_back(val);
-        cout << Solution().maxSubArray(nums) << endl;
+    string raw, line;
+    while (getline(cin, line)) raw += " " + line;
+    vector<int> nums;
+    string cur = "";
+    for (size_t i = 0; i < raw.size(); i++) {
+        char c = raw[i];
+        if (isdigit(c) || (c == '-' && i + 1 < raw.size() && isdigit(raw[i + 1]))) {
+            cur += c;
+        } else if (!cur.empty()) {
+            nums.push_back(stoi(cur));
+            cur.clear();
+        }
     }
+    if (!cur.empty()) nums.push_back(stoi(cur));
+    if (!nums.empty()) cout << Solution().maxSubArray(nums) << endl;
     return 0;
 }`
     },
@@ -619,10 +786,24 @@ var moveZeroes = function(nums) {
       JAVA: `class Main {
     public static void main(String[] args) {
         Scanner sc = new Scanner(System.in);
-        if (!sc.hasNextLine()) return;
-        String[] parts = sc.nextLine().trim().split("\\s+");
-        int[] nums = new int[parts.length];
-        for (int i = 0; i < parts.length; i++) nums[i] = Integer.parseInt(parts[i]);
+        StringBuilder sb = new StringBuilder();
+        while (sc.hasNextLine()) sb.append(sc.nextLine()).append(' ');
+        String raw = sb.toString();
+        List<Integer> list = new ArrayList<>();
+        StringBuilder cur = new StringBuilder();
+        for (int i = 0; i < raw.length(); i++) {
+            char c = raw.charAt(i);
+            if (Character.isDigit(c) || (c == '-' && i + 1 < raw.length() && Character.isDigit(raw.charAt(i + 1)))) {
+                cur.append(c);
+            } else if (cur.length() > 0) {
+                list.add(Integer.parseInt(cur.toString()));
+                cur.setLength(0);
+            }
+        }
+        if (cur.length() > 0) list.add(Integer.parseInt(cur.toString()));
+        if (list.isEmpty()) return;
+        int[] nums = new int[list.size()];
+        for (int i = 0; i < list.size(); i++) nums[i] = list.get(i);
         new Solution().moveZeroes(nums);
         for (int i = 0; i < nums.length; i++) {
             System.out.print(nums[i] + (i == nums.length - 1 ? "" : " "));
@@ -633,22 +814,30 @@ var moveZeroes = function(nums) {
       PYTHON: `if __name__ == '__main__':
     data = sys.stdin.read().strip()
     if data:
-        nums = list(map(int, data.split()))
+        import re
+        nums = [int(x) for x in re.findall(r'-?\d+', data)]
         Solution().moveZeroes(nums)
         print(" ".join(map(str, nums)))`,
       CPP: `int main() {
-    string line;
-    if (getline(cin, line)) {
-        stringstream ss(line);
-        vector<int> nums;
-        int val;
-        while (ss >> val) nums.push_back(val);
-        Solution().moveZeroes(nums);
-        for (int i = 0; i < nums.size(); i++) {
-            cout << nums[i] << (i + 1 == nums.size() ? "" : " ");
+    string raw, line;
+    while (getline(cin, line)) raw += " " + line;
+    vector<int> nums;
+    string cur = "";
+    for (size_t i = 0; i < raw.size(); i++) {
+        char c = raw[i];
+        if (isdigit(c) || (c == '-' && i + 1 < raw.size() && isdigit(raw[i + 1]))) {
+            cur += c;
+        } else if (!cur.empty()) {
+            nums.push_back(stoi(cur));
+            cur.clear();
         }
-        cout << endl;
     }
+    if (!cur.empty()) nums.push_back(stoi(cur));
+    Solution().moveZeroes(nums);
+    for (size_t i = 0; i < nums.size(); i++) {
+        cout << nums[i] << (i + 1 == nums.size() ? "" : " ");
+    }
+    cout << endl;
     return 0;
 }`
     },
@@ -734,16 +923,32 @@ var lengthOfLongestSubstring = function(s) {
       JAVA: `class Main {
     public static void main(String[] args) {
         Scanner sc = new Scanner(System.in);
-        String s = sc.hasNextLine() ? sc.nextLine() : "";
-        System.out.println(new Solution().lengthOfLongestSubstring(s));
+        StringBuilder sb = new StringBuilder();
+        while (sc.hasNextLine()) sb.append(sc.nextLine()).append(' ');
+        String raw = sb.toString().trim();
+        int eq = raw.indexOf('=');
+        if (eq != -1) raw = raw.substring(eq + 1).trim();
+        if (raw.length() >= 2 && ((raw.charAt(0) == 34 && raw.charAt(raw.length() - 1) == 34) || (raw.charAt(0) == 39 && raw.charAt(raw.length() - 1) == 39))) {
+            raw = raw.substring(1, raw.length() - 1);
+        }
+        System.out.println(new Solution().lengthOfLongestSubstring(raw));
     }
 }`,
       PYTHON: `if __name__ == '__main__':
-    s = sys.stdin.read().rstrip('\r\n')
-    print(Solution().lengthOfLongestSubstring(s))`,
+    data = sys.stdin.read().strip()
+    import re
+    data = re.sub(r'^[a-zA-Z_]\w*\s*=\s*', '', data)
+    if (data.startswith('"') and data.endsWith('"')) or (data.startswith("'") and data.endswith("'")):
+        data = data[1:-1]
+    print(Solution().lengthOfLongestSubstring(data))`,
       CPP: `int main() {
     string s;
     if (getline(cin, s)) {
+        size_t eq = s.find('=');
+        if (eq != string::npos) s = s.substr(eq + 1);
+        size_t first = s.find_first_not_of(" \t\r\n\"'");
+        size_t last = s.find_last_not_of(" \t\r\n\"'");
+        if (first != string::npos && last != string::npos) s = s.substr(first, last - first + 1);
         cout << Solution().lengthOfLongestSubstring(s) << endl;
     }
     return 0;
@@ -826,27 +1031,50 @@ var trap = function(height) {
       JAVA: `class Main {
     public static void main(String[] args) {
         Scanner sc = new Scanner(System.in);
-        if (!sc.hasNextLine()) return;
-        String[] parts = sc.nextLine().trim().split("\\s+");
-        int[] height = new int[parts.length];
-        for (int i = 0; i < parts.length; i++) height[i] = Integer.parseInt(parts[i]);
+        StringBuilder sb = new StringBuilder();
+        while (sc.hasNextLine()) sb.append(sc.nextLine()).append(' ');
+        String raw = sb.toString();
+        List<Integer> list = new ArrayList<>();
+        StringBuilder cur = new StringBuilder();
+        for (int i = 0; i < raw.length(); i++) {
+            char c = raw.charAt(i);
+            if (Character.isDigit(c) || (c == '-' && i + 1 < raw.length() && Character.isDigit(raw.charAt(i + 1)))) {
+                cur.append(c);
+            } else if (cur.length() > 0) {
+                list.add(Integer.parseInt(cur.toString()));
+                cur.setLength(0);
+            }
+        }
+        if (cur.length() > 0) list.add(Integer.parseInt(cur.toString()));
+        if (list.isEmpty()) return;
+        int[] height = new int[list.size()];
+        for (int i = 0; i < list.size(); i++) height[i] = list.get(i);
         System.out.println(new Solution().trap(height));
     }
 }`,
       PYTHON: `if __name__ == '__main__':
     data = sys.stdin.read().strip()
     if data:
-        height = list(map(int, data.split()))
-        print(Solution().trap(height))`,
+        import re
+        height = [int(x) for x in re.findall(r'-?\\d+', data)]
+        if height:
+            print(Solution().trap(height))`,
       CPP: `int main() {
-    string line;
-    if (getline(cin, line)) {
-        stringstream ss(line);
-        vector<int> height;
-        int val;
-        while (ss >> val) height.push_back(val);
-        cout << Solution().trap(height) << endl;
+    string raw, line;
+    while (getline(cin, line)) raw += " " + line;
+    vector<int> height;
+    string cur = "";
+    for (size_t i = 0; i < raw.size(); i++) {
+        char c = raw[i];
+        if (isdigit(c) || (c == '-' && i + 1 < raw.size() && isdigit(raw[i + 1]))) {
+            cur += c;
+        } else if (!cur.empty()) {
+            height.push_back(stoi(cur));
+            cur.clear();
+        }
     }
+    if (!cur.empty()) height.push_back(stoi(cur));
+    if (!height.empty()) cout << Solution().trap(height) << endl;
     return 0;
 }`
     },
@@ -929,21 +1157,58 @@ var isAnagram = function(s, t) {
       JAVA: `class Main {
     public static void main(String[] args) {
         Scanner sc = new Scanner(System.in);
-        if (!sc.hasNextLine()) return;
-        String s = sc.nextLine().trim();
-        String t = sc.hasNextLine() ? sc.nextLine().trim() : "";
+        StringBuilder sb = new StringBuilder();
+        while (sc.hasNextLine()) sb.append(sc.nextLine()).append(' ');
+        String raw = sb.toString();
+        List<String> tokens = new ArrayList<>();
+        StringBuilder cur = new StringBuilder();
+        for (int i = 0; i < raw.length(); i++) {
+            char c = raw.charAt(i);
+            if (Character.isLetterOrDigit(c)) {
+                cur.append(c);
+            } else if (cur.length() > 0) {
+                String word = cur.toString();
+                if (!word.equals("s") && !word.equals("t")) {
+                    tokens.add(word);
+                }
+                cur.setLength(0);
+            }
+        }
+        if (cur.length() > 0) {
+            String word = cur.toString();
+            if (!word.equals("s") && !word.equals("t")) {
+                tokens.add(word);
+            }
+        }
+        String s = tokens.size() > 0 ? tokens.get(0) : "";
+        String t = tokens.size() > 1 ? tokens.get(1) : "";
         System.out.println(new Solution().isAnagram(s, t) ? "true" : "false");
     }
 }`,
       PYTHON: `if __name__ == '__main__':
-    lines = sys.stdin.read().strip().split('\n')
-    if len(lines) >= 2:
-        print("true" if Solution().isAnagram(lines[0].strip(), lines[1].strip()) else "false")`,
+    data = sys.stdin.read().strip()
+    import re
+    words = re.findall(r'"([^"]+)"|([a-zA-Z0-9]+)', data)
+    tokens = [w[0] or w[1] for w in words if (w[0] or w[1]) not in ('s', 't')]
+    s = tokens[0] if len(tokens) > 0 else ""
+    t = tokens[1] if len(tokens) > 1 else ""
+    print("true" if Solution().isAnagram(s, t) else "false")`,
       CPP: `int main() {
-    string s, t;
-    if (cin >> s >> t) {
-        cout << (Solution().isAnagram(s, t) ? "true" : "false") << endl;
+    string raw, line;
+    while (getline(cin, line)) raw += " " + line;
+    vector<string> tokens;
+    string cur = "";
+    for (char c : raw) {
+        if (isalnum(c)) cur += c;
+        else {
+            if (!cur.empty() && cur != "s" && cur != "t") tokens.push_back(cur);
+            cur.clear();
+        }
     }
+    if (!cur.empty() && cur != "s" && cur != "t") tokens.push_back(cur);
+    string s = tokens.size() > 0 ? tokens[0] : "";
+    string t = tokens.size() > 1 ? tokens[1] : "";
+    cout << (Solution().isAnagram(s, t) ? "true" : "false") << endl;
     return 0;
 }`
     },
@@ -1028,27 +1293,50 @@ var containsDuplicate = function(nums) {
       JAVA: `class Main {
     public static void main(String[] args) {
         Scanner sc = new Scanner(System.in);
-        if (!sc.hasNextLine()) return;
-        String[] parts = sc.nextLine().trim().split("\\s+");
-        int[] nums = new int[parts.length];
-        for (int i = 0; i < parts.length; i++) nums[i] = Integer.parseInt(parts[i]);
+        StringBuilder sb = new StringBuilder();
+        while (sc.hasNextLine()) sb.append(sc.nextLine()).append(' ');
+        String raw = sb.toString();
+        List<Integer> list = new ArrayList<>();
+        StringBuilder cur = new StringBuilder();
+        for (int i = 0; i < raw.length(); i++) {
+            char c = raw.charAt(i);
+            if (Character.isDigit(c) || (c == '-' && i + 1 < raw.length() && Character.isDigit(raw.charAt(i + 1)))) {
+                cur.append(c);
+            } else if (cur.length() > 0) {
+                list.add(Integer.parseInt(cur.toString()));
+                cur.setLength(0);
+            }
+        }
+        if (cur.length() > 0) list.add(Integer.parseInt(cur.toString()));
+        if (list.isEmpty()) return;
+        int[] nums = new int[list.size()];
+        for (int i = 0; i < list.size(); i++) nums[i] = list.get(i);
         System.out.println(new Solution().containsDuplicate(nums) ? "true" : "false");
     }
 }`,
       PYTHON: `if __name__ == '__main__':
     data = sys.stdin.read().strip()
     if data:
-        nums = list(map(int, data.split()))
-        print("true" if Solution().containsDuplicate(nums) else "false")`,
+        import re
+        nums = [int(x) for x in re.findall(r'-?\\d+', data)]
+        if nums:
+            print("true" if Solution().containsDuplicate(nums) else "false")`,
       CPP: `int main() {
-    string line;
-    if (getline(cin, line)) {
-        stringstream ss(line);
-        vector<int> nums;
-        int val;
-        while (ss >> val) nums.push_back(val);
-        cout << (Solution().containsDuplicate(nums) ? "true" : "false") << endl;
+    string raw, line;
+    while (getline(cin, line)) raw += " " + line;
+    vector<int> nums;
+    string cur = "";
+    for (size_t i = 0; i < raw.size(); i++) {
+        char c = raw[i];
+        if (isdigit(c) || (c == '-' && i + 1 < raw.size() && isdigit(raw[i + 1]))) {
+            cur += c;
+        } else if (!cur.empty()) {
+            nums.push_back(stoi(cur));
+            cur.clear();
+        }
     }
+    if (!cur.empty()) nums.push_back(stoi(cur));
+    if (!nums.empty()) cout << (Solution().containsDuplicate(nums) ? "true" : "false") << endl;
     return 0;
 }`
     },
@@ -1129,19 +1417,40 @@ var climbStairs = function(n) {
       JAVA: `class Main {
     public static void main(String[] args) {
         Scanner sc = new Scanner(System.in);
-        if (sc.hasNextInt()) {
-            System.out.println(new Solution().climbStairs(sc.nextInt()));
+        StringBuilder sb = new StringBuilder();
+        while (sc.hasNextLine()) sb.append(sc.nextLine()).append(' ');
+        String raw = sb.toString();
+        StringBuilder cur = new StringBuilder();
+        for (int i = 0; i < raw.length(); i++) {
+            char c = raw.charAt(i);
+            if (Character.isDigit(c)) {
+                cur.append(c);
+            } else if (cur.length() > 0) {
+                break;
+            }
+        }
+        if (cur.length() > 0) {
+            int n = Integer.parseInt(cur.toString());
+            System.out.println(new Solution().climbStairs(n));
         }
     }
 }`,
       PYTHON: `if __name__ == '__main__':
     data = sys.stdin.read().strip()
-    if data:
-        print(Solution().climbStairs(int(data)))`,
+    import re
+    m = re.search(r'\d+', data)
+    if m:
+        print(Solution().climbStairs(int(m.group())))`,
       CPP: `int main() {
-    int n;
-    if (cin >> n) {
-        cout << Solution().climbStairs(n) << endl;
+    string raw, line;
+    while (getline(cin, line)) raw += " " + line;
+    string cur = "";
+    for (char c : raw) {
+        if (isdigit(c)) cur += c;
+        else if (!cur.empty()) break;
+    }
+    if (!cur.empty()) {
+        cout << Solution().climbStairs(stoi(cur)) << endl;
     }
     return 0;
 }`
@@ -1159,10 +1468,34 @@ var climbStairs = function(n) {
 };
 
 /**
- * Helper to fetch problem metadata by title or id
+ * Robust helper to fetch problem metadata by title, id, or number
  */
-export const getLeetCodeMetadata = (title) => {
-  if (!title) return null;
-  const key = title.trim().toLowerCase();
-  return LEETCODE_PROBLEMS[key] || null;
+export const getLeetCodeMetadata = (identifier) => {
+  if (identifier === null || identifier === undefined) return null;
+  const str = String(identifier).trim().toLowerCase();
+  if (!str) return null;
+
+  // 1. Exact dictionary key match
+  if (LEETCODE_PROBLEMS[str]) return LEETCODE_PROBLEMS[str];
+
+  // 2. Strip leading number / symbols (e.g. "1. Two Sum", "#1 Two Sum", "2 - Reverse Array")
+  const stripped = str.replace(/^#?\d+[\s.:\-_]*/, '').trim();
+  if (stripped && LEETCODE_PROBLEMS[stripped]) return LEETCODE_PROBLEMS[stripped];
+
+  // 3. Match by leetcodeNumber / problemId
+  const numMatch = str.match(/\d+/);
+  if (numMatch) {
+    const num = parseInt(numMatch[0], 10);
+    const foundByNum = Object.values(LEETCODE_PROBLEMS).find(p => p.leetcodeNumber === num);
+    if (foundByNum) return foundByNum;
+  }
+
+  // 4. Substring / fuzzy matching
+  for (const [key, p] of Object.entries(LEETCODE_PROBLEMS)) {
+    if (str.includes(key) || key.includes(str) || (stripped && (stripped.includes(key) || key.includes(stripped)))) {
+      return p;
+    }
+  }
+
+  return null;
 };
