@@ -42,18 +42,27 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         // Public Endpoints
                         .requestMatchers("/api/auth/**").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/account/oauth/callback/**").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/account/oauth/callback/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/problems/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/contests/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/leaderboard/**").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/profiles/**").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/courses/**").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/categories/**").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/certificates/verify/**").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/media/public/**").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/media/resources/**").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/webhooks/razorpay").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/dashboard/registration-limit").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/submissions/run").permitAll()
                         .requestMatchers("/h2-console/**").permitAll()
-                        // Admin-only Endpoints
+                        // Admin-only problem deletion/editing allowed only for Admin or creator via @PreAuthorize
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
-                        .requestMatchers(HttpMethod.POST, "/api/problems").hasRole("ADMIN")
-                        .requestMatchers(HttpMethod.PUT, "/api/problems/**").hasRole("ADMIN")
-                        .requestMatchers(HttpMethod.DELETE, "/api/problems/**").hasRole("ADMIN")
-                        .requestMatchers("/api/problems/*/test-cases/**").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.POST, "/api/problems").authenticated()
+                        .requestMatchers(HttpMethod.PUT, "/api/problems/**").authenticated()
+                        .requestMatchers(HttpMethod.DELETE, "/api/problems/**").authenticated()
+                        .requestMatchers("/api/problems/*/test-cases/**").authenticated()
                         // All other API requests require authentication
                         .requestMatchers("/api/**").authenticated()
                         .anyRequest().permitAll()
@@ -63,6 +72,11 @@ public class SecurityConfig {
                             response.setContentType("application/json");
                             response.setStatus(jakarta.servlet.http.HttpServletResponse.SC_UNAUTHORIZED);
                             response.getWriter().write("{\"error\": \"Unauthorized\", \"message\": \"Please sign in to submit your solution.\"}");
+                        })
+                        .accessDeniedHandler((request, response, accessDeniedException) -> {
+                            response.setContentType("application/json");
+                            response.setStatus(jakarta.servlet.http.HttpServletResponse.SC_FORBIDDEN);
+                            response.getWriter().write("{\"error\": \"Forbidden\", \"message\": \"Access denied: you do not have permission to perform this action.\"}");
                         })
                 )
                 .headers(headers -> headers.frameOptions(frame -> frame.disable())) // For H2 console
@@ -74,7 +88,7 @@ public class SecurityConfig {
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration configuration = new CorsConfiguration();
-        configuration.setAllowedOrigins(List.of("http://localhost:5173", "http://localhost:3000", "http://127.0.0.1:5173", "http://127.0.0.1:3000"));
+        configuration.setAllowedOriginPatterns(List.of("http://localhost:*", "http://127.0.0.1:*"));
         configuration.setAllowedMethods(Arrays.asList("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         configuration.setAllowedHeaders(Arrays.asList("Authorization", "Content-Type", "X-Requested-With", "Accept"));
         configuration.setAllowCredentials(true);

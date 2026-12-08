@@ -6,7 +6,7 @@ import { submissionApi } from '../api/submissionApi';
 import { contestApi } from '../api/contestApi';
 import { useAuth } from '../context/AuthContext';
 import { getLeetCodeMetadata } from '../utils/problem';
-import { Play, Send, RotateCcw, ArrowLeft, ChevronLeft, ChevronRight, History, Copy, Check, X, FileCode, Clock, Terminal, CheckCircle2, CheckCircle, XCircle, ChevronDown, ChevronUp, ThumbsUp, ThumbsDown, MessageSquare, Star, Share2, Maximize2, Code2, BookOpen, FileText, Lightbulb, Tag, Lock, Sun, Moon, Users, Eye, Zap, Cpu, Plus, AlertTriangle } from 'lucide-react';
+import { Play, Send, RotateCcw, ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, History, Copy, Check, X, FileCode, Clock, Terminal, CheckCircle2, CheckCircle, XCircle, ChevronDown, ChevronUp, ThumbsUp, ThumbsDown, MessageSquare, Star, Share2, Maximize2, Code2, BookOpen, FileText, Lightbulb, Tag, Lock, Shield, Sun, Moon, Users, Eye, Zap, Cpu, Plus, AlertTriangle } from 'lucide-react';
 import { ContestProctoring } from '../components/ContestProctoring';
 
 // CodeXa colorful syntax highlighter (single-pass tokenizer)
@@ -73,6 +73,7 @@ export const ProblemDetailPage = () => {
   // Contest lock is active ONLY during live contest window. When contest is finished or outside contest, unlock all solutions & editorial!
   const isContestFinished = contest?.status === 'COMPLETED' || (contest?.endTime && Date.now() >= Date.parse(contest.endTime));
   const isContestantInContest = Boolean(contestId) && !isAdmin && !isContestFinished;
+  const isContestMonitorPreview = Boolean(contestId) && isAdmin;
   const isUnregisteredContestUser = Boolean(contestId) && !isAdmin && contest && !contest.isRegistered;
 
   // Problem data
@@ -803,12 +804,13 @@ export const ProblemDetailPage = () => {
     }
   }
 
-  // Dynamic companies (Admin entered or fallback to standard defaults)
-  let problemCompanies = meta?.companies || ['Amazon', 'Google', 'Apple', 'Microsoft', 'Meta'];
-  if (problem?.companies && problem.companies.trim()) {
+  let problemCompanies = (meta?.companies || ['Amazon', 'Google', 'Apple', 'Microsoft', 'Meta']).slice(0, 7);
+  if (problem?.companyList?.length > 0) {
+    problemCompanies = problem.companyList.slice(0, 7);
+  } else if (problem?.companies && problem.companies.trim()) {
     const list = problem.companies.split(',').map((c) => c.trim()).filter(Boolean);
     if (list.length > 0) {
-      problemCompanies = list;
+      problemCompanies = [...new Set(list)].slice(0, 7);
     }
   }
 
@@ -833,7 +835,7 @@ export const ProblemDetailPage = () => {
   const isLastContestQuestion = contestProblems.length > 0 && currentContestIdx === contestProblems.length - 1;
 
   return (
-    <div className={`h-screen flex flex-col font-sans antialiased overflow-hidden ${bgMain} selection:bg-[#2CBB5D]/30`}>
+    <div className={`min-h-screen lg:h-screen flex flex-col font-sans antialiased overflow-y-auto lg:overflow-hidden ${bgMain} selection:bg-[#2CBB5D]/30`}>
       {/* TOP WORKSPACE BAR */}
       <header className={`h-12 ${bgPane} border-b ${borderCol} px-4 flex items-center justify-between shrink-0 z-20 gap-2`}>
         <div className="flex items-center gap-3 min-w-0">
@@ -1025,11 +1027,11 @@ export const ProblemDetailPage = () => {
           </div>
         </div>
       ) : (
-      <div className={`flex-1 flex overflow-hidden p-2 gap-2 ${isAdmin ? 'justify-center max-w-5xl mx-auto w-full' : 'flex-col lg:flex-row'}`}>
+      <div className={`flex-1 min-h-0 flex overflow-hidden p-2 gap-2 ${isContestMonitorPreview ? 'justify-center max-w-5xl mx-auto w-full' : 'flex-col lg:flex-row'}`}>
         {/* PROBLEM STATEMENT PANE */}
-        <div className={`flex flex-col rounded-xl overflow-hidden border ${borderCol} ${bgPane} shadow-sm ${isAdmin ? 'w-full' : 'w-full lg:w-1/2'}`}>
-          {/* Top Tabs Bar - Hidden for Admin as Admin does not submit/solve */}
-          {!isAdmin && (
+        <div className={`flex flex-col rounded-xl overflow-hidden border ${borderCol} ${bgPane} shadow-sm min-h-[380px] lg:min-h-0 ${isContestMonitorPreview ? 'w-full' : 'w-full lg:w-1/2'}`}>
+          {/* Top Tabs Bar - Hidden only in Admin Contest Monitor Preview */}
+          {!isContestMonitorPreview && (
             <div className={`h-10 border-b ${borderCol} px-3 flex items-center justify-between shrink-0 ${bgSubPane}`}>
               <div className="flex items-center gap-1">
                 <button
@@ -1101,8 +1103,11 @@ export const ProblemDetailPage = () => {
                 </button>
 
                 <button
-                  onClick={() => setLeftTab('submissions')}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                  onClick={() => {
+                    setLeftTab('submissions');
+                    if (isAuthenticated) fetchProblemSubmissions();
+                  }}
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                     leftTab === 'submissions' 
                       ? isDark ? 'bg-[#333333] text-white shadow-xs' : 'bg-white text-slate-900 font-bold shadow-xs border border-[#E2E8F0]'
                       : `${textMuted} hover:${textHead}`
@@ -1127,7 +1132,7 @@ export const ProblemDetailPage = () => {
 
           {/* Left Pane Content Body */}
           <div className="flex-1 overflow-y-auto p-6 space-y-6">
-            {(leftTab === 'description' || isAdmin) ? (
+            {(leftTab === 'description' || isContestMonitorPreview) ? (
               <>
                 {/* Title & Solved Checkmark */}
                 <div className="flex items-center justify-between">
@@ -1258,10 +1263,24 @@ export const ProblemDetailPage = () => {
                       {openAccordions.companies ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
                     </button>
                     {openAccordions.companies && (
-                      <div className={`p-3 border-t ${borderCol} ${bgSubPane} flex flex-wrap gap-2 text-xs`}>
-                        {problemCompanies.map((c, idx) => (
-                          <span key={idx} className={`px-2.5 py-1 rounded-lg border ${borderCol} font-medium`}>{c}</span>
-                        ))}
+                      <div className={`p-3 border-t ${borderCol} ${bgSubPane} space-y-2.5 text-xs`}>
+                        <div className="flex flex-wrap gap-2">
+                          {problemCompanies.slice(0, 7).map((c, idx) => (
+                            <span key={idx} className={`px-2.5 py-1 rounded-lg border ${borderCol} font-medium`}>{c}</span>
+                          ))}
+                        </div>
+                        {problem?.companyAskHistory?.length > 0 && (
+                          <div className={`pt-2 border-t ${borderCol} space-y-1 text-[11px] opacity-85`}>
+                            <p className="font-bold uppercase tracking-wider text-[10px]">Recorded Assessment History</p>
+                            {problem.companyAskHistory.slice(0, 7).map((rec, idx) => (
+                              <p key={idx}>
+                                <strong>{rec.companyName}</strong>
+                                {rec.assessmentCount > 0 ? ` · ${rec.assessmentCount} assessment${rec.assessmentCount === 1 ? '' : 's'}` : ''}
+                                {rec.latestAssessmentTitle ? ` (${rec.latestAssessmentTitle})` : ''}
+                              </p>
+                            ))}
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>
@@ -1536,9 +1555,9 @@ export const ProblemDetailPage = () => {
           </div>
         </div>
 
-        {/* RIGHT PANE (CODE EDITOR & TESTCASE DRAWER) - ONLY FOR CONTESTANTS / STUDENTS */}
-        {!isAdmin && (
-          <div className={`w-full lg:w-1/2 flex flex-col rounded-xl overflow-hidden border ${borderCol} ${bgPane} shadow-sm`}>
+        {/* RIGHT PANE (CODE EDITOR & TESTCASE DRAWER) */}
+        {!isContestMonitorPreview && (
+          <div className={`w-full lg:w-1/2 min-h-[480px] lg:min-h-0 flex flex-col rounded-xl overflow-hidden border ${borderCol} ${bgPane} shadow-sm`}>
           {/* Top Bar: </> Code */}
           <div className={`h-10 border-b ${borderCol} px-4 flex items-center justify-between shrink-0 ${bgSubPane}`}>
             <div className="flex items-center gap-2">
@@ -1623,7 +1642,7 @@ export const ProblemDetailPage = () => {
                 autoCapitalize="off"
                 autoComplete="off"
                 autoCorrect="off"
-                className={`absolute inset-0 p-3 font-mono text-[13px] leading-6 resize-none focus:outline-none bg-transparent whitespace-pre overflow-auto ${
+                className={`absolute inset-0 w-full h-full p-3 font-mono text-[13px] leading-6 resize-none focus:outline-none bg-transparent whitespace-pre overflow-auto ${
                   isDark ? 'text-transparent caret-white selection:bg-blue-600/30' : 'text-transparent caret-slate-900 selection:bg-blue-200/50'
                 }`}
               />

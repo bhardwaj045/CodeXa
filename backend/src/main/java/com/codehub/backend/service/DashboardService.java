@@ -28,10 +28,10 @@ public class DashboardService {
 
     @Transactional
     public DashboardDto.StudentDashboard getStudentDashboard(User user) {
-        long totalProblems = problemRepository.count();
-        long easyTotal = problemRepository.countByDifficulty(Difficulty.EASY);
-        long mediumTotal = problemRepository.countByDifficulty(Difficulty.MEDIUM);
-        long hardTotal = problemRepository.countByDifficulty(Difficulty.HARD);
+        long totalProblems = problemRepository.countApproved();
+        long easyTotal = problemRepository.countApprovedByDifficulty(Difficulty.EASY);
+        long mediumTotal = problemRepository.countApprovedByDifficulty(Difficulty.MEDIUM);
+        long hardTotal = problemRepository.countApprovedByDifficulty(Difficulty.HARD);
 
         List<Long> solvedProblemIds = submissionRepository.findSolvedProblemIdsByUser(user.getId(), SubmissionStatus.ACCEPTED);
         List<Problem> solvedProblems = problemRepository.findAllById(solvedProblemIds);
@@ -54,8 +54,8 @@ public class DashboardService {
         double acceptanceRate = userSubmissions.isEmpty() ? 0.0 :
                 Math.round(((double) userAcceptedSubmissions / userSubmissions.size()) * 1000.0) / 10.0;
 
-        // Next Challenge (first problem not yet solved by user)
-        List<Problem> allProblems = problemRepository.findAll();
+        // Next Challenge (first approved problem not yet solved by user)
+        List<Problem> allProblems = problemRepository.findAllApprovedOrderByIdAsc();
         Map<String, Integer> topicTotals = new TreeMap<>();
         for (Problem p : allProblems) {
             String topic = p.getTopic() != null ? p.getTopic() : "General";
@@ -293,10 +293,10 @@ public class DashboardService {
         long totalStudents = users.stream().filter(u -> u.getUserRole() == UserRole.STUDENT).count();
         long totalAdmins = users.stream().filter(u -> u.getUserRole() == UserRole.ADMIN).count();
 
-        long totalProblems = problemRepository.count();
-        long easyProblems = problemRepository.countByDifficulty(Difficulty.EASY);
-        long mediumProblems = problemRepository.countByDifficulty(Difficulty.MEDIUM);
-        long hardProblems = problemRepository.countByDifficulty(Difficulty.HARD);
+        long totalProblems = problemRepository.countApproved();
+        long easyProblems = problemRepository.countApprovedByDifficulty(Difficulty.EASY);
+        long mediumProblems = problemRepository.countApprovedByDifficulty(Difficulty.MEDIUM);
+        long hardProblems = problemRepository.countApprovedByDifficulty(Difficulty.HARD);
 
         long totalSubmissions = submissionRepository.count();
         long acceptedSubmissions = submissionRepository.countBySubmissionStatus(SubmissionStatus.ACCEPTED);

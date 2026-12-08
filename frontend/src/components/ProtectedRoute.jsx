@@ -2,7 +2,7 @@ import React from 'react';
 import { Navigate, Outlet } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 
-export const ProtectedRoute = ({ requireAdmin = false }) => {
+export const ProtectedRoute = ({ requireAdmin = false, allowAdmin = false }) => {
   const { user, loading, isAuthenticated, isAdmin } = useAuth();
 
   if (loading) {
@@ -21,7 +21,7 @@ export const ProtectedRoute = ({ requireAdmin = false }) => {
     return <Navigate to="/dashboard" replace />;
   }
 
-  if (!requireAdmin && isAdmin) {
+  if (!requireAdmin && !allowAdmin && isAdmin) {
     return <Navigate to="/admin" replace />;
   }
 

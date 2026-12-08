@@ -46,10 +46,21 @@ public class DashboardDto {
     public static class CertificateItem {
         private String id;
         private Long courseId;
+        private String slug;
         private String category; // MILESTONE or COURSE
         private String badgeLabel;
         private String title;
         private String description;
+        private String thumbnailUrl;
+        private String difficulty;
+        private String durationLabel;
+        private String courseType; // FREE or PAID
+        private long originalPricePaise;
+        private long discountedPricePaise;
+        private long effectivePricePaise;
+        private int totalModules;
+        private String accessState; // ENROLLED, COMPLETED, PAYMENT_PENDING, AVAILABLE_FREE, AVAILABLE_PAID
+        private String certificateNumber;
         private int currentCount;
         private int targetCount;
         private boolean unlocked;

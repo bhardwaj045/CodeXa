@@ -22,6 +22,14 @@ export const LoginPage = () => {
   const [forgotLoading, setForgotLoading] = useState(false);
   const [forgotError, setForgotError] = useState('');
   const [forgotSuccess, setForgotSuccess] = useState('');
+  const [forgotOtp, setForgotOtp] = useState('');
+  const [forgotOtpSent, setForgotOtpSent] = useState(false);
+  const [forgotOtpVerified, setForgotOtpVerified] = useState(false);
+  const [forgotOtpSending, setForgotOtpSending] = useState(false);
+  const [forgotOtpVerifying, setForgotOtpVerifying] = useState(false);
+  const [forgotOtpInfo, setForgotOtpInfo] = useState('');
+  const [forgotDevOtp, setForgotDevOtp] = useState('');
+  const [forgotCooldown, setForgotCooldown] = useState(0);
 
   // Google Sign-in View & State
   const [showGoogleModal, setShowGoogleModal] = useState(false);
@@ -228,6 +236,69 @@ export const LoginPage = () => {
     }
   };
 
+  useEffect(() => {
+    if (forgotCooldown <= 0) return undefined;
+    const timer = setInterval(() => {
+      setForgotCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [forgotCooldown]);
+
+  const resetForgotOtpState = () => {
+    setForgotOtp('');
+    setForgotOtpSent(false);
+    setForgotOtpVerified(false);
+    setForgotOtpInfo('');
+    setForgotDevOtp('');
+    setForgotCooldown(0);
+  };
+
+  const handleSendForgotOtp = async () => {
+    setForgotError('');
+    setForgotSuccess('');
+    const targetEmail = forgotEmail.trim();
+    if (!targetEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(targetEmail)) {
+      setForgotError('Please enter a valid registered email address.');
+      return;
+    }
+    setForgotOtpSending(true);
+    try {
+      const res = await authApi.sendEmailOtp({ email: targetEmail, purpose: 'FORGOT_PASSWORD' });
+      const data = res.data || {};
+      setForgotOtpSent(true);
+      setForgotOtpVerified(false);
+      setForgotOtp('');
+      setForgotOtpInfo(data.message || 'Verification code sent.');
+      setForgotDevOtp(!data.deliveredViaSmtp && data.previewOtp ? data.previewOtp : '');
+      setForgotCooldown(30);
+    } catch (err) {
+      setForgotError(err.response?.data?.message || err.message || 'Failed to send verification code.');
+    } finally {
+      setForgotOtpSending(false);
+    }
+  };
+
+  const handleVerifyForgotOtp = async () => {
+    setForgotError('');
+    const targetEmail = forgotEmail.trim();
+    const trimmedOtp = forgotOtp.trim();
+    if (!trimmedOtp) {
+      setForgotError('Please enter the 6-digit verification code.');
+      return;
+    }
+    setForgotOtpVerifying(true);
+    try {
+      const res = await authApi.verifyEmailOtp({ email: targetEmail, purpose: 'FORGOT_PASSWORD', otp: trimmedOtp });
+      setForgotOtpVerified(Boolean(res.data?.verified ?? true));
+      setForgotOtpInfo(res.data?.message || 'Email verified successfully.');
+    } catch (err) {
+      setForgotOtpVerified(false);
+      setForgotError(err.response?.data?.message || err.message || 'Invalid verification code.');
+    } finally {
+      setForgotOtpVerifying(false);
+    }
+  };
+
   // Reset Password Handler
   const handleResetPassword = async (e) => {
     e.preventDefault();
@@ -237,6 +308,14 @@ export const LoginPage = () => {
     const targetEmail = forgotEmail.trim();
     if (!targetEmail) {
       setForgotError('Please enter your account email address.');
+      return;
+    }
+    if (!forgotOtpSent) {
+      setForgotError('Please click "Send Code" and verify your email OTP first.');
+      return;
+    }
+    if (!forgotOtpVerified && forgotOtp.trim().length < 6) {
+      setForgotError('Please enter the 6-digit verification code sent to your email.');
       return;
     }
     if (forgotNewPassword.length < 6) {
@@ -252,6 +331,7 @@ export const LoginPage = () => {
     try {
       const res = await authApi.resetPassword({
         email: targetEmail,
+        otp: forgotOtp.trim(),
         newPassword: forgotNewPassword,
       });
 
@@ -264,6 +344,7 @@ export const LoginPage = () => {
         setForgotSuccess('');
         setForgotNewPassword('');
         setForgotConfirmPassword('');
+        resetForgotOtpState();
       }, 1800);
     } catch (err) {
       setForgotError(err.response?.data?.message || err.message || 'Failed to reset password. Please check your email.');
@@ -471,6 +552,7 @@ export const LoginPage = () => {
                       setForgotEmail(email || '');
                       setForgotError('');
                       setForgotSuccess('');
+                      resetForgotOtpState();
                       setShowForgotModal(true);
                     }}
                     className="text-[11px] font-semibold text-[#0D684D] hover:underline transition-colors cursor-pointer"
@@ -556,21 +638,78 @@ export const LoginPage = () => {
 
             <form onSubmit={handleResetPassword} className="space-y-4">
               <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
-                  Registered Email Address *
-                </label>
-                <div className="relative">
-                  <input
-                    type="email"
-                    required
-                    value={forgotEmail}
-                    onChange={(e) => setForgotEmail(e.target.value)}
-                    placeholder="Enter your account email"
-                    className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-300 bg-white text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-[#0D684D]"
-                  />
-                  <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-700">
+                    Registered Email Address *
+                  </label>
+                  {forgotOtpVerified && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-[#0D684D]">
+                      <CheckCircle2 className="w-3 h-3" /> Verified
+                    </span>
+                  )}
+                </div>
+                <div className="flex gap-2">
+                  <div className="relative flex-1">
+                    <input
+                      type="email"
+                      required
+                      value={forgotEmail}
+                      onChange={(e) => {
+                        setForgotEmail(e.target.value);
+                        resetForgotOtpState();
+                        setForgotError('');
+                      }}
+                      placeholder="Enter your account email"
+                      className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-300 bg-white text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-[#0D684D]"
+                    />
+                    <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleSendForgotOtp}
+                    disabled={forgotOtpSending || forgotCooldown > 0 || !forgotEmail.trim()}
+                    className="shrink-0 px-3.5 py-2.5 rounded-xl border border-[#0D684D] text-xs font-bold text-[#0D684D] hover:bg-emerald-50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                  >
+                    {forgotOtpSending ? 'Sending...' : forgotCooldown > 0 ? `${forgotCooldown}s` : forgotOtpSent ? 'Resend' : 'Send Code'}
+                  </button>
                 </div>
               </div>
+
+              {forgotOtpSent && (
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 space-y-2">
+                  <p className="text-[11px] font-medium text-emerald-900">{forgotOtpInfo}</p>
+                  {forgotDevOtp && (
+                    <div className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] font-semibold text-amber-900 flex items-center justify-between">
+                      <span>Local Dev Verification Code:</span>
+                      <span className="font-mono text-sm font-extrabold tracking-widest text-amber-950">{forgotDevOtp}</span>
+                    </div>
+                  )}
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={8}
+                      value={forgotOtp}
+                      onChange={(e) => {
+                        setForgotOtp(e.target.value.replace(/\D/g, ''));
+                        if (forgotOtpVerified) setForgotOtpVerified(false);
+                        setForgotError('');
+                      }}
+                      placeholder="Enter OTP from email"
+                      className="flex-1 px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm font-mono tracking-widest text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#0D684D]"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleVerifyForgotOtp}
+                      disabled={forgotOtpVerifying || forgotOtpVerified || forgotOtp.trim().length < 6}
+                      className="shrink-0 px-3 py-2 rounded-lg bg-[#0D684D] hover:bg-[#0A543E] text-white text-xs font-bold disabled:opacity-50 transition-colors flex items-center gap-1 cursor-pointer"
+                    >
+                      <ShieldCheck className="w-3.5 h-3.5" />
+                      {forgotOtpVerified ? 'Verified' : forgotOtpVerifying ? 'Checking...' : 'Verify'}
+                    </button>
+                  </div>
+                </div>
+              )}
 
               <div>
                 <div className="flex items-center justify-between mb-1">

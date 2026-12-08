@@ -2,27 +2,30 @@ import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { problemApi } from '../api/problemApi';
 import { DifficultyBadge } from '../components/Badge';
-import { Search, CheckCircle2, Clock, ChevronRight, BookOpen } from 'lucide-react';
+import { Search, CheckCircle2, Clock, ChevronRight, BookOpen, Building2, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { AppLayout } from '../components/AppLayout';
 
 export const ProblemsPage = () => {
   const [problems, setProblems] = useState([]);
   const [topics, setTopics] = useState([]);
+  const [companies, setCompanies] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [selectedDifficulty, setSelectedDifficulty] = useState('');
   const [selectedTopic, setSelectedTopic] = useState('');
+  const [selectedCompany, setSelectedCompany] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL'); // ALL, SOLVED, ATTEMPTED, UNSOLVED
   const { isAuthenticated } = useAuth();
 
   useEffect(() => {
     fetchTopics();
+    fetchCompanies();
   }, []);
 
   useEffect(() => {
     fetchProblems();
-  }, [search, selectedDifficulty, selectedTopic]);
+  }, [search, selectedDifficulty, selectedTopic, selectedCompany]);
 
   const fetchTopics = async () => {
     try {
@@ -33,6 +36,24 @@ export const ProblemsPage = () => {
     }
   };
 
+  const fetchCompanies = async () => {
+    try {
+      const res = await problemApi.getCompanies();
+      setCompanies(Array.isArray(res.data) ? res.data : []);
+    } catch (err) {
+      console.error('Failed to load companies', err);
+    }
+  };
+
+  const fetchMyProblems = async () => {
+    try {
+      const res = await problemApi.getMySubmissions();
+      setMyProblems(Array.isArray(res.data) ? res.data : []);
+    } catch (err) {
+      console.error('Failed to load user submitted problems', err);
+    }
+  };
+
   const fetchProblems = async () => {
     setLoading(true);
     try {
@@ -40,6 +61,7 @@ export const ProblemsPage = () => {
       if (search.trim()) params.query = search.trim();
       if (selectedDifficulty) params.difficulty = selectedDifficulty;
       if (selectedTopic) params.topic = selectedTopic;
+      if (selectedCompany.trim()) params.company = selectedCompany.trim();
 
       const res = await problemApi.getProblems(params);
       setProblems(res.data);
@@ -68,11 +90,11 @@ export const ProblemsPage = () => {
               Problem Catalog
             </h1>
             <p className="text-sm text-slate-500 mt-1">
-              Browse algorithm problems, test against judge suites, and sharpen your skills.
+              Browse algorithm problems, filter by company or topic, and sharpen your skills.
             </p>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <span className="inline-flex items-center px-4 py-2 rounded-xl bg-emerald-50 border border-emerald-100 text-[#0D684D] text-xs font-bold">
               Total Problems: {problems.length}
             </span>
@@ -81,7 +103,7 @@ export const ProblemsPage = () => {
 
         {/* Filter and Search Bar */}
         <div className="bg-white border border-slate-300 rounded-2xl p-4 shadow-sm space-y-4">
-          <div className="flex flex-col md:flex-row gap-4">
+          <div className="flex flex-col md:flex-row gap-3">
             {/* Search Input */}
             <div className="relative flex-1">
               <Search className="w-4 h-4 absolute left-3.5 top-3.5 text-slate-400" />
@@ -94,8 +116,36 @@ export const ProblemsPage = () => {
               />
             </div>
 
+            {/* Company Search Input (shows problems asked in that organization/company) */}
+            <div className="relative w-full md:w-64">
+              <Building2 className="w-4 h-4 absolute left-3.5 top-3.5 text-[#0D684D]" />
+              <input
+                type="text"
+                list="catalog-companies-datalist"
+                value={selectedCompany}
+                onChange={(e) => setSelectedCompany(e.target.value)}
+                placeholder="Filter by company (e.g. Google)..."
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-10 pr-8 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#0D684D] focus:bg-white transition-all"
+              />
+              {selectedCompany && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedCompany('')}
+                  title="Clear company filter"
+                  className="absolute right-2.5 top-3 text-slate-400 hover:text-slate-700 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+              <datalist id="catalog-companies-datalist">
+                {companies.map((c) => (
+                  <option key={c} value={c} />
+                ))}
+              </datalist>
+            </div>
+
             {/* Topic Select */}
-            <div className="w-full md:w-56">
+            <div className="w-full md:w-52">
               <select
                 value={selectedTopic}
                 onChange={(e) => setSelectedTopic(e.target.value)}

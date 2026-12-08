@@ -23,22 +23,39 @@ import { AdminProblemFormPage } from './pages/AdminProblemFormPage';
 import { AdminManageTestCasesPage } from './pages/AdminManageTestCasesPage';
 import { AdminUsersPage } from './pages/AdminUsersPage';
 import { AdminCoursesPage } from './pages/AdminCoursesPage';
+import { AdminCourseFormPage } from './pages/AdminCourseFormPage';
+import { AdminCourseBuilderPage } from './pages/AdminCourseBuilderPage';
+import {
+  AdminCategoriesPage,
+  AdminCourseModulesEntryPage,
+  AdminEnrollmentsPage,
+  AdminPaymentsPage,
+  AdminCourseAnalyticsPage
+} from './pages/AdminCourseSubPages';
+import { CourseDetailPage } from './pages/CourseDetailPage';
+import { CourseLearningPage } from './pages/CourseLearningPage';
 import { ContestsListPage } from './pages/ContestsListPage';
 import { ContestArenaPage } from './pages/ContestArenaPage';
 import { AdminContestsPage } from './pages/AdminContestsPage';
 import { AdminContestMonitorPage } from './pages/AdminContestMonitorPage';
+import { AssessmentPage } from './pages/AssessmentPage';
+import { SettingsPage } from './pages/SettingsPage';
+import { PublicProfilePage } from './pages/PublicProfilePage';
 
 const AppLayoutWrapper = () => {
   const location = useLocation();
   const { isAuthenticated } = useAuth();
 
   // Problem workspace and dedicated split screen pages manage their own chrome
-  const isWorkspace = location.pathname.startsWith('/problems/') && location.pathname !== '/problems';
+  const isWorkspace = (location.pathname.startsWith('/problems/') && location.pathname !== '/problems') ||
+                      location.pathname.startsWith('/learning/');
   const isAuthPage = location.pathname === '/login' || location.pathname === '/register';
   const isAppLayoutPage = location.pathname.startsWith('/dashboard') || 
                           location.pathname.startsWith('/admin') || 
                           location.pathname.startsWith('/progress') ||
                           location.pathname.startsWith('/certificates') ||
+                          location.pathname.startsWith('/assessments') ||
+                          location.pathname.startsWith('/settings') ||
                           location.pathname.startsWith('/courses') ||
                           location.pathname.startsWith('/contests') ||
                           location.pathname === '/problems' ||
@@ -57,19 +74,29 @@ const AppLayoutWrapper = () => {
           <Route path="/" element={<HomePage />} />
           <Route path="/problems" element={<ProblemsPage />} />
           <Route path="/problems/:id" element={<ProblemDetailPage />} />
+          <Route path="/courses/:slugOrId" element={<CourseDetailPage />} />
           <Route path="/contests" element={<ContestsListPage />} />
           <Route path="/contests/:id" element={<ContestArenaPage />} />
           <Route path="/leaderboard" element={<LeaderboardPage />} />
+          <Route path="/profiles/:userId" element={<PublicProfilePage />} />
           <Route path="/login" element={<LoginPage />} />
           <Route path="/register" element={<RegisterPage />} />
+
+          {/* Routes available to either authenticated role */}
+          <Route element={<ProtectedRoute allowAdmin={true} />}>
+            <Route path="/settings" element={<SettingsPage />} />
+            <Route path="/assessments" element={<AssessmentPage />} />
+            <Route path="/assessments/:id" element={<AssessmentPage />} />
+            <Route path="/submissions" element={<SubmissionsPage />} />
+          </Route>
 
           {/* Student Protected Routes */}
           <Route element={<ProtectedRoute requireAdmin={false} />}>
             <Route path="/dashboard" element={<UserDashboardPage />} />
             <Route path="/progress" element={<MyProgressPage />} />
             <Route path="/courses" element={<Navigate to="/certificates" replace />} />
+            <Route path="/learning/:courseId" element={<CourseLearningPage />} />
             <Route path="/certificates" element={<CertificatesPage />} />
-            <Route path="/submissions" element={<SubmissionsPage />} />
           </Route>
 
           {/* Admin Protected Routes */}
@@ -77,6 +104,14 @@ const AppLayoutWrapper = () => {
             <Route path="/admin" element={<AdminDashboardPage />} />
             <Route path="/admin/contests" element={<AdminContestsPage />} />
             <Route path="/admin/courses" element={<AdminCoursesPage />} />
+            <Route path="/admin/courses/new" element={<AdminCourseFormPage />} />
+            <Route path="/admin/courses/edit/:id" element={<AdminCourseFormPage />} />
+            <Route path="/admin/courses/:id/builder" element={<AdminCourseBuilderPage />} />
+            <Route path="/admin/courses/modules" element={<AdminCourseModulesEntryPage />} />
+            <Route path="/admin/courses/categories" element={<AdminCategoriesPage />} />
+            <Route path="/admin/courses/enrollments" element={<AdminEnrollmentsPage />} />
+            <Route path="/admin/courses/payments" element={<AdminPaymentsPage />} />
+            <Route path="/admin/courses/analytics" element={<AdminCourseAnalyticsPage />} />
             <Route path="/admin/contests/:id/monitor" element={<AdminContestMonitorPage />} />
             <Route path="/admin/users" element={<AdminUsersPage />} />
             <Route path="/admin/problems" element={<AdminManageProblemsPage />} />

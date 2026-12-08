@@ -74,7 +74,7 @@ public class LeaderboardService {
                     .rank(rank++)
                     .userId(e.getUser().getId())
                     .name(e.getUser().getName())
-                    .email(e.getUser().getEmail())
+                    .email(e.getUser().isShowEmail() ? e.getUser().getEmail() : null)
                     .problemsSolved(e.getProblemsSolved())
                     .totalPoints(e.getTotalPoints())
                     .updatedAt(e.getUpdatedAt())

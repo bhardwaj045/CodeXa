@@ -21,6 +21,7 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final JwtTokenProvider tokenProvider;
     private final RegistrationSettingService registrationSettingService;
+    private final EmailOtpService emailOtpService;
 
     @Transactional
     public AuthDto.AuthResponse register(AuthDto.RegisterRequest request) {
@@ -33,7 +34,7 @@ public class AuthService {
             throw new RuntimeException("Password must be at least 6 characters long.");
         }
 
-        if (userRepository.existsByEmail(email)) {
+        if (userRepository.existsByEmail(email) || userRepository.findByEmail(request.getEmail().trim()).isPresent()) {
             throw new RuntimeException("This email is already registered: " + email + ". Please sign in instead.");
         }
 
@@ -62,9 +63,11 @@ public class AuthService {
             }
         }
 
+        emailOtpService.consumeOtpForCompletion(email, EmailOtpService.PURPOSE_REGISTER, request.getOtp());
+
         User user = User.builder()
                 .name(request.getName())
-                .email(request.getEmail())
+                .email(email)
                 .passwordHash(passwordEncoder.encode(request.getPassword()))
                 .userRole(role)
                 .build();
@@ -283,6 +286,8 @@ public class AuthService {
         User user = userRepository.findByEmail(inputEmail.toLowerCase())
                 .or(() -> userRepository.findByEmail(inputEmail))
                 .orElseThrow(() -> new RuntimeException("No registered account found with email: " + inputEmail));
+
+        emailOtpService.consumeOtpForCompletion(inputEmail, EmailOtpService.PURPOSE_FORGOT_PASSWORD, request.getOtp());
 
         user.setPasswordHash(passwordEncoder.encode(request.getNewPassword().trim()));
         userRepository.save(user);

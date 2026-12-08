@@ -25,6 +25,7 @@ public class ContestService {
     private final ContestParticipantRepository contestParticipantRepository;
     private final ProblemRepository problemRepository;
     private final SubmissionRepository submissionRepository;
+    private final NotificationService notificationService;
 
     private static final String[] ORDER_LABELS = {"A", "B", "C", "D", "E", "F", "G", "H"};
 
@@ -76,6 +77,9 @@ public class ContestService {
                 }
             }
         }
+
+        // Notify all student users when Admin adds a new contest
+        notificationService.notifyStudentsContestAdded(saved);
 
         return getContestDetail(saved.getId(), admin);
     }

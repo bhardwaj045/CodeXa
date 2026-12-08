@@ -3,6 +3,7 @@ import { leaderboardApi } from '../api/leaderboardApi';
 import { useAuth } from '../context/AuthContext';
 import { Crown } from 'lucide-react';
 import { AppLayout } from '../components/AppLayout';
+import { Link } from 'react-router-dom';
 
 export const LeaderboardPage = () => {
   const [leaderboard, setLeaderboard] = useState([]);
@@ -64,7 +65,7 @@ export const LeaderboardPage = () => {
                     <div className="w-12 h-12 rounded-full bg-slate-100 text-slate-600 border border-slate-300 flex items-center justify-center mx-auto mb-3 text-lg font-bold">
                       2
                     </div>
-                    <h3 className="text-base font-bold text-slate-900 truncate">{top3[1].name}</h3>
+                    <h3 className="text-base font-bold text-slate-900 truncate"><Link to={`/profiles/${top3[1].userId}`} className="hover:text-[#0D684D]">{top3[1].name}</Link></h3>
                     <p className="text-xs text-slate-500 mt-0.5">{top3[1].problemsSolved} problems solved</p>
                     <div className="mt-3 inline-block px-3 py-1 rounded-full bg-slate-100 text-slate-700 font-mono text-xs font-bold border border-slate-200">
                       {top3[1].totalPoints} pts
@@ -81,7 +82,7 @@ export const LeaderboardPage = () => {
                     <div className="w-16 h-16 rounded-full bg-amber-100 text-amber-700 border border-amber-300 flex items-center justify-center mx-auto mb-3 text-xl font-bold">
                       1
                     </div>
-                    <h3 className="text-lg font-extrabold text-slate-900 truncate">{top3[0].name}</h3>
+                    <h3 className="text-lg font-extrabold text-slate-900 truncate"><Link to={`/profiles/${top3[0].userId}`} className="hover:text-[#0D684D]">{top3[0].name}</Link></h3>
                     <p className="text-xs text-slate-500 mt-0.5">{top3[0].problemsSolved} problems solved</p>
                     <div className="mt-4 inline-block px-4 py-1.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200 font-mono text-sm font-bold">
                       {top3[0].totalPoints} pts
@@ -95,7 +96,7 @@ export const LeaderboardPage = () => {
                     <div className="w-12 h-12 rounded-full bg-orange-100 text-orange-700 border border-orange-200 flex items-center justify-center mx-auto mb-3 text-lg font-bold">
                       3
                     </div>
-                    <h3 className="text-base font-bold text-slate-900 truncate">{top3[2].name}</h3>
+                    <h3 className="text-base font-bold text-slate-900 truncate"><Link to={`/profiles/${top3[2].userId}`} className="hover:text-[#0D684D]">{top3[2].name}</Link></h3>
                     <p className="text-xs text-slate-500 mt-0.5">{top3[2].problemsSolved} problems solved</p>
                     <div className="mt-3 inline-block px-3 py-1 rounded-full bg-slate-100 text-slate-700 font-mono text-xs font-bold border border-slate-200">
                       {top3[2].totalPoints} pts
@@ -146,7 +147,7 @@ export const LeaderboardPage = () => {
                           </td>
                           <td className="py-4 px-6 font-semibold text-slate-900">
                             <div className="flex items-center gap-2.5">
-                              <span>{entry.name}</span>
+                              <Link to={`/profiles/${entry.userId}`} className="hover:text-[#0D684D]">{entry.name}</Link>
                               {isCurrentUser && (
                                 <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-[#0D684D]">
                                   YOU

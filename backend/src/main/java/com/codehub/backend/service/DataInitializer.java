@@ -10,6 +10,8 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.UUID;
 
 @Component
@@ -32,17 +34,20 @@ public class DataInitializer implements CommandLineRunner {
         private final ContestProblemRepository contestProblemRepository;
         private final ContestParticipantRepository contestParticipantRepository;
         private final CourseRepository courseRepository;
+        private final ProblemService problemService;
         private final PasswordEncoder passwordEncoder;
 
         @Override
         @Transactional
         public void run(String... args) {
+                ensureAccountIdentifiers();
                 ensureAdminAccount();
                 ensureStudentAccount();
                 cleanupDemoSubmissions();
                 ensureDefaultCourses();
 
                 if (problemRepository.count() >= 11) {
+                        problemService.ensureCatalogCompaniesInitialized();
                         ensureDefaultContest();
                         log.info("Database already seeded with 11 problems. Skipping data initialization.");
                         return;
@@ -170,6 +175,8 @@ public class DataInitializer implements CommandLineRunner {
                                 .createdBy(admin)
                                 .build());
 
+                problemService.ensureCatalogCompaniesInitialized();
+
                 // 8. Trapping Rain Water
                 Problem p8 = problemRepository.save(Problem.builder()
                                 .title("Trapping Rain Water")
@@ -218,6 +225,8 @@ public class DataInitializer implements CommandLineRunner {
                                 .sampleOutput("3")
                                 .createdBy(admin)
                                 .build());
+
+                problemService.ensureCatalogCompaniesInitialized();
 
                 // Test Cases for each
                 // P1 Two Sum
@@ -327,6 +336,29 @@ public class DataInitializer implements CommandLineRunner {
                 if (adminEmail != null && !adminEmail.isBlank()) {
                         createOrUpdateAdmin(adminEmail, adminPassword, "Admin");
                 }
+        }
+
+        private void ensureAccountIdentifiers() {
+                List<User> users = userRepository.findAll();
+                Set<String> usedIdentifiers = new HashSet<>();
+                users.stream()
+                                .map(User::getAccountId)
+                                .filter(id -> id != null && !id.isBlank() && id.length() <= 9)
+                                .forEach(id -> usedIdentifiers.add(id.toUpperCase(java.util.Locale.ROOT)));
+
+                boolean changed = false;
+                for (User user : users) {
+                        if (user.getAccountId() == null || user.getAccountId().isBlank()
+                                        || user.getAccountId().length() > 9) {
+                                String accountId;
+                                do {
+                                        accountId = User.generateAccountId();
+                                } while (!usedIdentifiers.add(accountId));
+                                user.setAccountId(accountId);
+                                changed = true;
+                        }
+                }
+                if (changed) userRepository.saveAll(users);
         }
 
         private void ensureStudentAccount() {

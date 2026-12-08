@@ -238,6 +238,7 @@ export const ContestsListPage = () => {
           <div className="grid grid-cols-1 gap-6">
             {filteredContests.map((contest) => {
               const { isUpcoming, isLive, isFinished } = getContestTimingState(contest);
+              const canOpenContest = isAdmin || Boolean(contest.isRegistered);
               const targetContestUrl = isAdmin
                 ? `/admin/contests/${contest.id}/monitor`
                 : (!isAdmin && contest.isFinishedByUser)
@@ -249,8 +250,14 @@ export const ContestsListPage = () => {
               return (
                 <div
                   key={contest.id}
-                  onClick={() => navigate(targetContestUrl)}
-                  className={`bg-white rounded-2xl p-6 sm:p-8 border transition-all cursor-pointer group hover:shadow-lg ${
+                  onClick={() => {
+                    if (canOpenContest) {
+                      navigate(targetContestUrl);
+                    }
+                  }}
+                  className={`bg-white rounded-2xl p-6 sm:p-8 border transition-all ${
+                    canOpenContest ? 'cursor-pointer group hover:shadow-lg' : 'cursor-default'
+                  } ${
                     isLive
                       ? 'border-emerald-300 ring-2 ring-emerald-500/10 hover:border-emerald-500'
                       : 'border-slate-200 hover:border-slate-300'
@@ -356,34 +363,36 @@ export const ContestsListPage = () => {
                               )
                             )}
 
-                            <Link
-                              to={targetContestUrl}
-                              onClick={(e) => e.stopPropagation()}
-                              className={`w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold transition-all ${
-                                !isAdmin && contest.isFinishedByUser
-                                  ? 'bg-[#0D684D] hover:bg-[#0A543E] text-white shadow-md hover:scale-[1.02]'
-                                  : isLive
-                                  ? 'bg-rose-600 hover:bg-rose-700 text-white shadow-md hover:scale-[1.02]'
-                                  : isAdmin && !isFinished
-                                  ? 'bg-[#0D684D] hover:bg-[#0A543E] text-white shadow-md hover:scale-[1.02]'
-                                  : isUpcoming
-                                  ? 'bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200'
-                                  : 'bg-slate-100 hover:bg-slate-200 text-slate-800'
-                              }`}
-                            >
-                              <span>
-                                {isAdmin 
-                                  ? (isLive ? 'Live Video Monitor' : isFinished ? 'View Results' : 'Waiting Room') 
-                                  : contest.isFinishedByUser
-                                  ? 'View Results'
-                                  : isLive 
-                                  ? (contest.isRegistered ? 'Start Contest' : 'View Standings') 
-                                  : isUpcoming 
-                                  ? 'Waiting Room' 
-                                  : 'View Results'}
-                              </span>
-                              <ArrowRight className="w-4 h-4" />
-                            </Link>
+                            {canOpenContest && (
+                              <Link
+                                to={targetContestUrl}
+                                onClick={(e) => e.stopPropagation()}
+                                className={`w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold transition-all ${
+                                  !isAdmin && contest.isFinishedByUser
+                                    ? 'bg-[#0D684D] hover:bg-[#0A543E] text-white shadow-md hover:scale-[1.02]'
+                                    : isLive
+                                    ? 'bg-rose-600 hover:bg-rose-700 text-white shadow-md hover:scale-[1.02]'
+                                    : isAdmin && !isFinished
+                                    ? 'bg-[#0D684D] hover:bg-[#0A543E] text-white shadow-md hover:scale-[1.02]'
+                                    : isUpcoming
+                                    ? 'bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200'
+                                    : 'bg-slate-100 hover:bg-slate-200 text-slate-800'
+                                }`}
+                              >
+                                <span>
+                                  {isAdmin 
+                                    ? (isLive ? 'Live Video Monitor' : isFinished ? 'View Results' : 'Waiting Room') 
+                                    : contest.isFinishedByUser
+                                    ? 'View Results'
+                                    : isLive 
+                                    ? 'Start Contest'
+                                    : isUpcoming 
+                                    ? 'Waiting Room' 
+                                    : 'View Results'}
+                                </span>
+                                <ArrowRight className="w-4 h-4" />
+                              </Link>
+                            )}
                           </>
                         )}
                       </div>

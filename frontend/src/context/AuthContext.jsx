@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { authApi } from '../api/authApi';
+import { accountApi } from '../api/accountApi';
 
 const AuthContext = createContext();
 
@@ -58,8 +59,8 @@ export const AuthProvider = ({ children }) => {
     return userData;
   };
 
-  const register = async (name, email, password, userRole = 'STUDENT', adminSecretKey = null) => {
-    const payload = { name, email, password, userRole };
+  const register = async (name, email, password, userRole = 'STUDENT', adminSecretKey = null, otp = '') => {
+    const payload = { name, email, password, userRole, otp };
     if (adminSecretKey) {
       payload.adminSecretKey = adminSecretKey;
     }
@@ -90,13 +91,34 @@ export const AuthProvider = ({ children }) => {
     return userData;
   };
 
-  const logout = () => {
+  const clearAuth = () => {
     setUser(null);
     setToken(null);
     localStorage.removeItem('codexa_token');
     localStorage.removeItem('codexa_user');
     localStorage.removeItem('codehub_token');
     localStorage.removeItem('codehub_user');
+  };
+
+  const logout = async ({ revokeSession = true } = {}) => {
+    if (revokeSession) {
+      try {
+        await accountApi.logout();
+      } catch (error) {
+        console.warn('Could not revoke the current session on the server.', error);
+      }
+    }
+    clearAuth();
+  };
+
+  const updateUser = (updates) => {
+    setUser((current) => {
+      if (!current) return current;
+      const updated = { ...current, ...updates };
+      localStorage.setItem('codexa_user', JSON.stringify(updated));
+      localStorage.setItem('codehub_user', JSON.stringify(updated));
+      return updated;
+    });
   };
 
   return (
@@ -112,6 +134,7 @@ export const AuthProvider = ({ children }) => {
         loginWithGoogle,
         register,
         logout,
+        updateUser,
       }}
     >
       {children}

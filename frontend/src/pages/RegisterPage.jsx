@@ -2,8 +2,9 @@ import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { authApi } from '../api/authApi';
 import { dashboardApi } from '../api/dashboardApi';
-import { ArrowLeft, X, AlertCircle } from 'lucide-react';
+import { ArrowLeft, X, AlertCircle, CheckCircle2, ShieldCheck, Mail } from 'lucide-react';
 
 export const RegisterPage = () => {
   const [role, setRole] = useState('STUDENT'); // 'STUDENT' or 'ADMIN'
@@ -16,6 +17,14 @@ export const RegisterPage = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [capacityInfo, setCapacityInfo] = useState(null);
+  const [otp, setOtp] = useState('');
+  const [otpSent, setOtpSent] = useState(false);
+  const [otpVerified, setOtpVerified] = useState(false);
+  const [otpSending, setOtpSending] = useState(false);
+  const [otpVerifying, setOtpVerifying] = useState(false);
+  const [otpInfo, setOtpInfo] = useState('');
+  const [devPreviewOtp, setDevPreviewOtp] = useState('');
+  const [resendCooldown, setResendCooldown] = useState(0);
   const { register, loginWithGoogle } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
@@ -167,11 +176,64 @@ export const RegisterPage = () => {
     fetchLimit();
   }, []);
 
+  useEffect(() => {
+    if (resendCooldown <= 0) return undefined;
+    const timer = setInterval(() => {
+      setResendCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [resendCooldown]);
+
   const isRegistrationClosed = role === 'STUDENT' && capacityInfo && (!capacityInfo.registrationEnabled || capacityInfo.remainingSpots <= 0);
 
   const handleRoleToggle = (selectedRole) => {
     setRole(selectedRole);
     setError('');
+  };
+
+  const handleSendOtp = async () => {
+    setError('');
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      setError('Wrong email format: Please enter a valid email address (e.g. you@example.com).');
+      return;
+    }
+    setOtpSending(true);
+    try {
+      const res = await authApi.sendEmailOtp({ email: trimmedEmail, purpose: 'REGISTER' });
+      const data = res.data || {};
+      setOtpSent(true);
+      setOtpVerified(false);
+      setOtp('');
+      setOtpInfo(data.message || 'Verification code sent.');
+      setDevPreviewOtp(!data.deliveredViaSmtp && data.previewOtp ? data.previewOtp : '');
+      setResendCooldown(30);
+    } catch (err) {
+      setError(err.response?.data?.message || err.message || 'Failed to send verification code.');
+    } finally {
+      setOtpSending(false);
+    }
+  };
+
+  const handleVerifyOtp = async () => {
+    setError('');
+    const trimmedEmail = email.trim();
+    const trimmedOtp = otp.trim();
+    if (!trimmedOtp) {
+      setError('Please enter the 6-digit verification code.');
+      return;
+    }
+    setOtpVerifying(true);
+    try {
+      const res = await authApi.verifyEmailOtp({ email: trimmedEmail, purpose: 'REGISTER', otp: trimmedOtp });
+      setOtpVerified(Boolean(res.data?.verified ?? true));
+      setOtpInfo(res.data?.message || 'Email verified successfully.');
+    } catch (err) {
+      setOtpVerified(false);
+      setError(err.response?.data?.message || err.message || 'Verification failed.');
+    } finally {
+      setOtpVerifying(false);
+    }
   };
 
   const handleSubmit = async (e) => {
@@ -186,6 +248,16 @@ export const RegisterPage = () => {
     const trimmedEmail = email.trim();
     if (!trimmedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
       setError('Wrong email format: Please enter a valid email address (e.g. you@example.com).');
+      return;
+    }
+
+    if (!otpSent) {
+      setError('Email verification required: Please click "Send Code" to verify your email address.');
+      return;
+    }
+
+    if (!otpVerified && otp.trim().length < 6) {
+      setError('Please enter the 6-digit email verification code sent to your email.');
       return;
     }
 
@@ -206,7 +278,7 @@ export const RegisterPage = () => {
 
     setLoading(true);
     try {
-      const user = await register(name, trimmedEmail, password, role, role === 'ADMIN' ? adminSecretKey.trim() : null);
+      const user = await register(name, trimmedEmail, password, role, role === 'ADMIN' ? adminSecretKey.trim() : null, otp.trim());
       const searchParams = new URLSearchParams(location.search);
       const redirectParam = searchParams.get('redirect');
       if (redirectParam) {
@@ -388,30 +460,53 @@ export const RegisterPage = () => {
               />
             </div>
 
-            {/* Email Address */}
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                Email Address
-              </label>
-              <input
-                type="email"
-                value={email}
-                onChange={(e) => {
-                  setEmail(e.target.value);
-                  if (error) setError('');
-                }}
-                placeholder="you@example.com"
-                required
-                className={`w-full px-4 py-3 rounded-xl border text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none transition-all ${
-                  email.trim().length === 0
-                    ? 'border-slate-200 bg-slate-50/80 focus:border-[#0D684D] focus:bg-white'
-                    : /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())
-                    ? 'border-emerald-500 bg-emerald-50/20 focus:border-emerald-600 focus:bg-white'
-                    : 'border-rose-400 bg-rose-50/20 focus:border-rose-500 focus:bg-white'
-                }`}
-              />
+            {/* Email Address + Verification Code */}
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <label className="block text-xs font-semibold text-slate-700">
+                  Email Address
+                </label>
+                {otpVerified && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-[#0D684D]">
+                    <CheckCircle2 className="w-3 h-3" /> Verified
+                  </span>
+                )}
+              </div>
+              <div className="flex gap-2">
+                <input
+                  type="email"
+                  value={email}
+                  onChange={(e) => {
+                    setEmail(e.target.value);
+                    setOtpSent(false);
+                    setOtpVerified(false);
+                    setOtp('');
+                    setOtpInfo('');
+                    setDevPreviewOtp('');
+                    setResendCooldown(0);
+                    if (error) setError('');
+                  }}
+                  placeholder="you@example.com"
+                  required
+                  className={`flex-1 px-4 py-3 rounded-xl border text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none transition-all ${
+                    email.trim().length === 0
+                      ? 'border-slate-200 bg-slate-50/80 focus:border-[#0D684D] focus:bg-white'
+                      : /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())
+                      ? 'border-emerald-500 bg-emerald-50/20 focus:border-emerald-600 focus:bg-white'
+                      : 'border-rose-400 bg-rose-50/20 focus:border-rose-500 focus:bg-white'
+                  }`}
+                />
+                <button
+                  type="button"
+                  onClick={handleSendOtp}
+                  disabled={otpSending || resendCooldown > 0 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())}
+                  className="shrink-0 px-3.5 py-2.5 rounded-xl border border-[#0D684D] text-xs font-bold text-[#0D684D] hover:bg-emerald-50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                >
+                  {otpSending ? 'Sending...' : resendCooldown > 0 ? `Resend (${resendCooldown}s)` : otpSent ? 'Resend' : 'Send Code'}
+                </button>
+              </div>
               {email.trim().length > 0 && (
-                <p className={`text-[11px] mt-1 font-medium flex items-center gap-1 ${
+                <p className={`text-[11px] font-medium flex items-center gap-1 ${
                   /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) ? 'text-emerald-600' : 'text-rose-600'
                 }`}>
                   {/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) ? (
@@ -420,6 +515,45 @@ export const RegisterPage = () => {
                     <>✕ Wrong email format (e.g. you@example.com)</>
                   )}
                 </p>
+              )}
+
+              {otpSent && (
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3 space-y-2">
+                  <div className="flex items-start gap-2 text-[11px] font-medium text-emerald-900">
+                    <Mail className="w-3.5 h-3.5 mt-0.5 shrink-0 text-[#0D684D]" />
+                    <span>{otpInfo}</span>
+                  </div>
+                  {devPreviewOtp && (
+                    <div className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] font-semibold text-amber-900 flex items-center justify-between">
+                      <span>Local Dev Verification Code:</span>
+                      <span className="font-mono text-sm font-extrabold tracking-widest text-amber-950">{devPreviewOtp}</span>
+                    </div>
+                  )}
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={8}
+                      value={otp}
+                      onChange={(e) => {
+                        setOtp(e.target.value.replace(/\D/g, ''));
+                        if (otpVerified) setOtpVerified(false);
+                        if (error) setError('');
+                      }}
+                      placeholder="Enter OTP from email"
+                      className="flex-1 px-3 py-2 rounded-lg border border-slate-200 bg-white text-sm font-mono tracking-widest text-slate-900 focus:outline-none focus:border-[#0D684D]"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleVerifyOtp}
+                      disabled={otpVerifying || otpVerified || otp.trim().length < 6}
+                      className="shrink-0 px-3 py-2 rounded-lg bg-[#0D684D] hover:bg-[#0A543E] text-white text-xs font-bold disabled:opacity-50 transition-colors flex items-center gap-1 cursor-pointer"
+                    >
+                      <ShieldCheck className="w-3.5 h-3.5" />
+                      {otpVerified ? 'Verified' : otpVerifying ? 'Checking...' : 'Verify'}
+                    </button>
+                  </div>
+                </div>
               )}
             </div>
 

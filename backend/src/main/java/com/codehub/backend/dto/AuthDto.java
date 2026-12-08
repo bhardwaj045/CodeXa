@@ -42,6 +42,8 @@ public class AuthDto {
         private UserRole userRole;
 
         private String adminSecretKey;
+
+        private String otp;
     }
 
     @Getter
@@ -85,5 +87,51 @@ public class AuthDto {
 
         @NotBlank(message = "New password is required")
         private String newPassword;
+
+        private String otp;
+    }
+
+    @Getter
+    @Setter
+    @NoArgsConstructor
+    @AllArgsConstructor
+    @Builder
+    public static class SendEmailOtpRequest {
+        @NotBlank(message = "Email is required")
+        @Email(message = "Invalid email format")
+        private String email;
+
+        @NotBlank(message = "Purpose is required")
+        private String purpose;
+    }
+
+    @Getter
+    @Setter
+    @NoArgsConstructor
+    @AllArgsConstructor
+    @Builder
+    public static class VerifyEmailOtpRequest {
+        @NotBlank(message = "Email is required")
+        @Email(message = "Invalid email format")
+        private String email;
+
+        @NotBlank(message = "Purpose is required")
+        private String purpose;
+
+        @NotBlank(message = "Verification code is required")
+        private String otp;
+    }
+
+    @Getter
+    @Setter
+    @NoArgsConstructor
+    @AllArgsConstructor
+    @Builder
+    public static class EmailOtpResponse {
+        private String message;
+        private boolean deliveredViaSmtp;
+        private int expiresInSeconds;
+        private String previewOtp;
+        private boolean verified;
     }
 }

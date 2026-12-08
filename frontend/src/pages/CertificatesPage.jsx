@@ -1,8 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { dashboardApi } from '../api/dashboardApi';
-import { courseApi } from '../api/courseApi';
+import { courseApi, mediaUrlWithToken, loadRazorpayScript } from '../api/courseApi';
 import { useAuth } from '../context/AuthContext';
 import { AppLayout } from '../components/AppLayout';
 import {
@@ -19,7 +19,11 @@ import {
   ArrowRight,
   ShieldCheck,
   Check,
-  Layers
+  Layers,
+  Clock,
+  IndianRupee,
+  PlayCircle,
+  Search
 } from 'lucide-react';
 
 // Render high-resolution certificate onto Canvas and download as PNG
@@ -224,20 +228,28 @@ const printCertificate = (cert, recipientName) => {
 
 export const CertificatesPage = () => {
   const { user } = useAuth();
+  const navigate = useNavigate();
   const [data, setData] = useState(null);
+  const [courses, setCourses] = useState([]);
   const [loading, setLoading] = useState(true);
   const [selectedCert, setSelectedCert] = useState(null);
   const [showStoredModal, setShowStoredModal] = useState(false);
   const [selectedCourse, setSelectedCourse] = useState(null);
   const [loadingCourse, setLoadingCourse] = useState(false);
   const [busyId, setBusyId] = useState(null);
+  const [courseFilter, setCourseFilter] = useState('ALL');
+  const [courseSearch, setCourseSearch] = useState('');
 
   const loadDashboard = async () => {
     try {
-      const res = await dashboardApi.getStudentDashboard();
-      setData(res.data);
+      const [dashRes, coursesRes] = await Promise.all([
+        dashboardApi.getStudentDashboard(),
+        courseApi.getAllCourses(),
+      ]);
+      setData(dashRes.data);
+      setCourses(coursesRes.data || []);
     } catch (err) {
-      console.error('Failed to load certificates & milestones', err);
+      console.error('Failed to load certificates & courses', err);
     } finally {
       setLoading(false);
     }
@@ -246,6 +258,106 @@ export const CertificatesPage = () => {
   useEffect(() => {
     loadDashboard();
   }, []);
+
+  const formatInr = (paise) => {
+    const rs = Number(paise || 0) / 100;
+    return `₹${rs.toLocaleString('en-IN', { minimumFractionDigits: rs % 1 === 0 ? 0 : 2, maximumFractionDigits: 2 })}`;
+  };
+
+  const handleEnrollFree = async (course) => {
+    try {
+      setBusyId(`enroll-${course.id}`);
+      await courseApi.enrollFreeCourse(course.id);
+      navigate(`/learning/${course.id}`);
+    } catch (err) {
+      alert(err.response?.data?.message || 'Could not enroll in free course');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleBuyCourse = async (course) => {
+    try {
+      setBusyId(`buy-${course.id}`);
+      const loaded = await loadRazorpayScript();
+      if (!loaded || !window.Razorpay) {
+        alert('Razorpay Checkout SDK could not be loaded.');
+        return;
+      }
+      const orderRes = await courseApi.createCheckoutOrder(course.id);
+      const order = orderRes.data;
+      const options = {
+        key: order.razorpayKeyId,
+        amount: order.amountPaise,
+        currency: order.currency || 'INR',
+        name: 'CodeXa Academy',
+        description: order.courseTitle,
+        order_id: order.razorpayOrderId,
+        prefill: {
+          name: order.studentName || user?.name || '',
+          email: order.studentEmail || user?.email || '',
+        },
+        theme: { color: '#0D684D' },
+        handler: async (response) => {
+          try {
+            await courseApi.verifyPayment({
+              razorpayOrderId: response.razorpay_order_id,
+              razorpayPaymentId: response.razorpay_payment_id,
+              razorpaySignature: response.razorpay_signature,
+            });
+            await loadDashboard();
+            navigate(`/learning/${course.id}`);
+          } catch (err) {
+            alert(err.response?.data?.message || 'Payment verification failed');
+          }
+        },
+      };
+      const rzp = new window.Razorpay(options);
+      rzp.on('payment.failed', () => loadDashboard());
+      rzp.open();
+    } catch (err) {
+      alert(err.response?.data?.message || 'Unable to start Razorpay checkout');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const openStoredCourseCert = (course) => {
+    const existing = (data?.certificates || []).find((c) => c.courseId === course.id);
+    if (existing) {
+      setSelectedCert(existing);
+    } else {
+      setSelectedCert({
+        id: course.certificateNumber || `CX-CERT-${course.id}`,
+        courseId: course.id,
+        category: 'COURSE',
+        badgeLabel: `${course.category || 'Course'} Certificate`,
+        title: course.title,
+        description: `Awarded for completing all required lessons, quizzes, and assessments in ${course.title}.`,
+        earnedDate: course.completedDate,
+        unlocked: true,
+      });
+    }
+  };
+
+  const filteredCourses = useMemo(() => {
+    return courses.filter((c) => {
+      if (courseFilter === 'FREE' && c.courseType !== 'FREE') return false;
+      if (courseFilter === 'PAID' && c.courseType !== 'PAID') return false;
+      if (courseFilter === 'ENROLLED' && !c.enrolled && !c.completed) return false;
+      if (courseSearch.trim()) {
+        const q = courseSearch.toLowerCase();
+        if (
+          !(c.title || '').toLowerCase().includes(q) &&
+          !(c.category || '').toLowerCase().includes(q) &&
+          !(c.shortDescription || '').toLowerCase().includes(q)
+        ) {
+          return false;
+        }
+      }
+      return true;
+    });
+  }, [courses, courseFilter, courseSearch]);
 
   const openCourseModal = async (cert) => {
     const cId = cert.courseId || Number((cert.id || '').split('-')[2]);
@@ -408,118 +520,217 @@ export const CertificatesPage = () => {
           )}
         </div>
 
-        {/* SECTION 2: COURSE COMPLETION CERTIFICATES (ADMIN-ADDED COURSES) */}
+        {/* SECTION 2: COURSE SECTION & COMPLETION CERTIFICATES (DYNAMIC DISCOVERY & ENROLLMENT) */}
         <div className="space-y-4 pt-2">
-          <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
             <div>
               <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">
                 <BookOpen className="w-5 h-5 text-[#0D684D]" />
                 <span>Course Section &amp; Completion Certificates</span>
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
-                Courses added by Admin appear directly here. Open any course to complete its modules and unlock your verified Course Completion Certificate.
+                Discover published free and paid courses. Enroll, study video lectures, notes &amp; quizzes, and earn verified certificates stored above.
               </p>
             </div>
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#EBF7F2] text-[#0D684D] border border-emerald-200 text-xs font-bold">
-              <Layers className="w-3.5 h-3.5" />
-              <span>{courseCerts.length} Published Course{courseCerts.length === 1 ? '' : 's'}</span>
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={courseSearch}
+                  onChange={(e) => setCourseSearch(e.target.value)}
+                  placeholder="Search courses..."
+                  className="pl-8 pr-3 py-1.5 text-xs rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-[#0D684D]/30"
+                />
+              </div>
+              <div className="flex items-center gap-1 bg-white border border-slate-300 rounded-xl p-1 text-[11px] font-semibold">
+                {['ALL', 'FREE', 'PAID', 'ENROLLED'].map((tab) => (
+                  <button
+                    key={tab}
+                    type="button"
+                    onClick={() => setCourseFilter(tab)}
+                    className={`px-2.5 py-1 rounded-lg cursor-pointer transition-colors ${
+                      courseFilter === tab ? 'bg-[#0D684D] text-white' : 'text-slate-600 hover:bg-slate-100'
+                    }`}
+                  >
+                    {tab === 'ALL' ? 'All' : tab === 'ENROLLED' ? 'My Enrolled' : tab}
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
 
-          {courseCerts.length === 0 ? (
+          {filteredCourses.length === 0 ? (
             <div className="bg-white rounded-2xl p-8 border border-slate-300 text-center space-y-2">
               <BookOpen className="w-8 h-8 text-slate-400 mx-auto" />
-              <p className="text-sm font-bold text-slate-800">No Courses Published Yet</p>
-              <p className="text-xs text-slate-500">Courses created by Admin will appear here for certification.</p>
+              <p className="text-sm font-bold text-slate-800">No Matching Courses Found</p>
+              <p className="text-xs text-slate-500">Published courses added by Admin appear here dynamically.</p>
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-            {courseCerts.map((cert) => {
-              const pct = Math.min(100, Math.round((cert.currentCount / Math.max(1, cert.targetCount)) * 100));
-              return (
-                <div
-                  key={cert.id}
-                  className={`rounded-2xl p-5 border shadow-sm flex flex-col justify-between ${
-                    cert.unlocked
-                      ? 'bg-white border-emerald-300 ring-1 ring-emerald-100'
-                      : 'bg-white border-slate-300'
-                  }`}
-                >
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between">
-                      <span className={`px-2.5 py-0.5 rounded-lg text-[10px] font-bold uppercase tracking-wider ${
-                        cert.unlocked
-                          ? 'bg-[#EBF7F2] text-[#0D684D] border border-emerald-200'
-                          : 'bg-slate-100 text-slate-600 border border-slate-200'
-                      }`}>
-                        {cert.badgeLabel}
-                      </span>
+              {filteredCourses.map((course) => {
+                const pct = course.progressPercent ?? 0;
+                const effectivePrice =
+                  course.discountedPricePaise != null && course.discountedPricePaise > 0
+                    ? course.discountedPricePaise
+                    : course.originalPricePaise;
+                const isPaid = course.courseType === 'PAID';
 
-                      {cert.unlocked ? (
-                        <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700">
-                          <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
-                          <span>Completed</span>
-                        </span>
+                return (
+                  <div
+                    key={course.id}
+                    className={`rounded-2xl border shadow-sm flex flex-col justify-between overflow-hidden bg-white transition-shadow hover:shadow-md ${
+                      course.completed ? 'border-emerald-300 ring-1 ring-emerald-100' : 'border-slate-300'
+                    }`}
+                  >
+                    <div>
+                      {/* Thumbnail */}
+                      {course.thumbnailUrl ? (
+                        <div className="relative h-36 bg-slate-100 border-b border-slate-200 overflow-hidden">
+                          <img
+                            src={mediaUrlWithToken(course.thumbnailUrl)}
+                            alt={course.title}
+                            className="w-full h-full object-cover"
+                          />
+                          <span className={`absolute top-3 right-3 px-2.5 py-0.5 rounded-lg text-[10px] font-bold shadow-xs ${
+                            isPaid ? 'bg-violet-600 text-white' : 'bg-[#0D684D] text-white'
+                          }`}>
+                            {isPaid ? formatInr(effectivePrice) : 'FREE'}
+                          </span>
+                        </div>
                       ) : (
-                        <span className="text-xs font-mono text-slate-500">{pct}%</span>
+                        <div className="relative h-28 bg-gradient-to-br from-[#0D684D] to-emerald-700 p-4 flex items-end justify-between text-white">
+                          <span className="text-xs font-bold uppercase tracking-wider opacity-90">
+                            {course.courseLanguage || course.category}
+                          </span>
+                          <span className={`px-2.5 py-0.5 rounded-lg text-[10px] font-bold ${
+                            isPaid ? 'bg-white text-violet-700' : 'bg-white/20 text-white border border-white/30'
+                          }`}>
+                            {isPaid ? formatInr(effectivePrice) : 'FREE'}
+                          </span>
+                        </div>
                       )}
+
+                      <div className="p-5 space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5">
+                            <span className="px-2 py-0.5 rounded-md bg-[#EBF7F2] text-[#0D684D] border border-emerald-200 text-[10px] font-bold uppercase">
+                              {course.category || 'Programming'}
+                            </span>
+                            <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[10px] font-bold">
+                              {course.level || 'Beginner'}
+                            </span>
+                          </div>
+                          {course.completed && (
+                            <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700">
+                              <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
+                              <span>Completed</span>
+                            </span>
+                          )}
+                        </div>
+
+                        <div>
+                          <h4 className="text-sm font-bold text-slate-900 line-clamp-1">{course.title}</h4>
+                          <p className="text-xs text-slate-500 line-clamp-2 mt-0.5">
+                            {course.shortDescription || course.description}
+                          </p>
+                        </div>
+
+                        <div className="flex items-center justify-between text-[11px] text-slate-500 font-medium">
+                          <span className="inline-flex items-center gap-1">
+                            <Layers className="w-3.5 h-3.5 text-[#0D684D]" />
+                            {course.totalModules || 0} Modules • {course.totalLessons || 0} Lessons
+                          </span>
+                          <span className="inline-flex items-center gap-1">
+                            <Clock className="w-3.5 h-3.5 text-[#0D684D]" />
+                            {course.durationLabel || 'Self-Paced'}
+                          </span>
+                        </div>
+
+                        {isPaid && !course.enrolled && !course.completed && (
+                          <div className="flex items-baseline gap-2 pt-0.5">
+                            <span className="text-base font-extrabold text-slate-900">{formatInr(effectivePrice)}</span>
+                            {course.discountedPricePaise > 0 && course.originalPricePaise > course.discountedPricePaise && (
+                              <span className="text-xs text-slate-400 line-through">{formatInr(course.originalPricePaise)}</span>
+                            )}
+                          </div>
+                        )}
+
+                        {(course.enrolled || course.completed) && (
+                          <div className="space-y-1">
+                            <div className="flex justify-between text-[11px] font-semibold text-slate-500">
+                              <span>Course Progress</span>
+                            </div>
+                            <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden border border-slate-200">
+                              <div className="h-full bg-[#0D684D] rounded-full transition-all" style={{ width: `${pct}%` }} />
+                            </div>
+                          </div>
+                        )}
+                      </div>
                     </div>
 
-                    <h4 className="text-sm font-bold text-slate-900">{cert.title}</h4>
-                    <p className="text-xs text-slate-500">{cert.description}</p>
+                    <div className="px-5 pb-5 pt-3 border-t border-slate-100 flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => navigate(`/courses/${course.slug || course.id}`)}
+                        className="px-3 py-2 rounded-xl border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer"
+                      >
+                        View Course
+                      </button>
 
-                    <div className="space-y-1">
-                      <div className="flex justify-between text-[11px] font-semibold text-slate-500">
-                        <span>Course Progress</span>
-                        <span className="font-mono text-slate-800">{cert.currentCount} / {cert.targetCount}</span>
-                      </div>
-                      <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden border border-slate-200">
-                        <div
-                          className="h-full bg-[#0D684D] rounded-full transition-all"
-                          style={{ width: `${pct}%` }}
-                        />
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="pt-4 mt-4 border-t border-slate-200 flex items-center gap-2">
-                    {cert.unlocked ? (
-                      <>
+                      {course.accessState === 'COMPLETED' ? (
                         <button
-                          onClick={() => setSelectedCert(cert)}
-                          className="flex-1 py-2 px-3 rounded-xl bg-[#0D684D] hover:bg-[#0A543E] text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                          type="button"
+                          onClick={() => openStoredCourseCert(course)}
+                          className="flex-1 py-2 px-3 rounded-xl bg-[#0D684D] hover:bg-[#0A543E] text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
                         >
-                          <Eye className="w-3.5 h-3.5" />
+                          <Award className="w-3.5 h-3.5" />
                           <span>View Certificate</span>
                         </button>
+                      ) : course.accessState === 'ENROLLED' || course.enrolled ? (
                         <button
-                          onClick={() => openCourseModal(cert)}
-                          className="px-3 py-2 rounded-xl border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors cursor-pointer"
-                          title="Review Course Modules"
+                          type="button"
+                          onClick={() => navigate(`/learning/${course.id}`)}
+                          className="flex-1 py-2 px-3 rounded-xl bg-[#0D684D] hover:bg-[#0A543E] text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
                         >
-                          Modules
+                          <PlayCircle className="w-3.5 h-3.5" />
+                          <span>Continue Learning</span>
                         </button>
+                      ) : course.accessState === 'PAYMENT_PENDING' ? (
                         <button
-                          onClick={() => downloadCertificatePng(cert, recipientName)}
-                          className="p-2 rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
-                          title="Download PNG Certificate"
+                          type="button"
+                          disabled={busyId === `buy-${course.id}`}
+                          onClick={() => handleBuyCourse(course)}
+                          className="flex-1 py-2 px-3 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
                         >
-                          <Download className="w-4 h-4" />
+                          <IndianRupee className="w-3.5 h-3.5" />
+                          <span>{busyId === `buy-${course.id}` ? 'Opening...' : 'Complete Payment'}</span>
                         </button>
-                      </>
-                    ) : (
-                      <button
-                        onClick={() => openCourseModal(cert)}
-                        className="w-full py-2 px-3 rounded-xl bg-[#0D684D] hover:bg-[#0A543E] text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                      >
-                        <span>Open Course &amp; Complete Modules</span>
-                        <ArrowRight className="w-3.5 h-3.5" />
-                      </button>
-                    )}
+                      ) : course.courseType === 'PAID' ? (
+                        <button
+                          type="button"
+                          disabled={busyId === `buy-${course.id}`}
+                          onClick={() => handleBuyCourse(course)}
+                          className="flex-1 py-2 px-3 rounded-xl bg-[#0D684D] hover:bg-[#0A543E] text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                          <IndianRupee className="w-3.5 h-3.5" />
+                          <span>{busyId === `buy-${course.id}` ? 'Starting...' : 'Buy Now'}</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={busyId === `enroll-${course.id}`}
+                          onClick={() => handleEnrollFree(course)}
+                          className="flex-1 py-2 px-3 rounded-xl bg-[#0D684D] hover:bg-[#0A543E] text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                          <ArrowRight className="w-3.5 h-3.5" />
+                          <span>{busyId === `enroll-${course.id}` ? 'Enrolling...' : 'Enroll for Free'}</span>
+                        </button>
+                      )}
+                    </div>
                   </div>
-                </div>
-              );
-            })}
+                );
+              })}
             </div>
           )}
         </div>
